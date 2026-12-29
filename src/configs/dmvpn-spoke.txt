@@ -1,0 +1,30 @@
+title: A spoke, phase 3
+intro: S1 knows the hub and nobody else. Every other spoke gets the same lines with its own addresses.
+== ios
+interface Tunnel0
+ ip address 10.0.0.11 255.255.255.0 ## The only line in this block that differs from spoke to spoke.
+ ip mtu 1400 ## The same on every router.
+ ip tcp adjust-mss 1360 ## The same on every router.
+ bandwidth 50000 ## The same as on the hub.
+ ip nhrp network-id 1 ## Turns NHRP on.
+ ip nhrp authentication wan-demo ## Must match the hub, or the hub drops the registration.
+ ip nhrp nhs 10.0.0.1 nbma 192.0.2.1 multicast ## The hub’s tunnel address and public address. “multicast” sends Hellos there. Older releases need three separate commands.
+ ip nhrp holdtime 300 ## The hub forgets this spoke 300 seconds after its last registration. The spoke repeats it every 100.
+ ip nhrp registration no-unique ## Lets the spoke come back with a new public address. Leave it out if the address is static.
+ ip nhrp shortcut ## Phase 3: acts on redirects and installs NHRP routes. Some newer releases have it on by default.
+ tunnel source GigabitEthernet0/0/0 ## Name the interface, not the address, if the provider assigns the address.
+ tunnel mode gre multipoint ## In phase 1 this would be “tunnel destination 192.0.2.1” instead.
+ tunnel key 100 ## Must match the hub, or the hub ignores every packet.
+router eigrp WAN
+ address-family ipv4 unicast autonomous-system 65
+  network 10.0.0.0 0.0.0.255 ## Runs EIGRP on the tunnel.
+  network 10.10.1.0 0.0.0.255 ## This site’s own network.
+  eigrp stub connected ## Tells the hub not to send queries here when a route is lost.
+note: For phase 2, leave out “ip nhrp shortcut”. The spoke’s tunnel is the same otherwise.
+note: For a second hub, add a second “ip nhrp nhs” line with that hub’s two addresses.
+verify: show dmvpn ## The hub with the attribute S, for static. Other spokes appear only after there is traffic for them.
+verify: show ip nhrp nhs detail ## Whether the hub answers registrations. Requests that go up without replies mean that one direction is broken.
+verify: show ip route next-hop-override ## In phase 3, routes marked H or % are the shortcuts.
+verify: traceroute 10.10.2.20 source 10.10.1.1 ## Run it twice. The hub is a hop in the first run and gone in the second.
+== junos none: On an SRX firewall, the spoke is an ADVPN shortcut partner. It keeps one IPsec tunnel to the hub and accepts a second one to another spoke when the hub suggests it. A shortcut that carries little traffic is taken down again, and traffic returns to the hub.
+== eos none: An AutoVPN edge router needs the addresses of its route reflectors and little else, much like a spoke needs its hub. The difference is that BGP hands every edge the other edges’ addresses at once. A DMVPN spoke asks when it needs one.

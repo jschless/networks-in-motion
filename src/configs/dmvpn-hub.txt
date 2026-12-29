@@ -1,0 +1,29 @@
+title: The hub, phase 3
+intro: HUB learns its spokes from their registrations, sends them one summary with EIGRP, and redirects packets that take a detour. The addresses are the ones in the figures.
+== ios
+interface Tunnel0
+ ip address 10.0.0.1 255.255.255.0 ## All routers share one subnet inside the tunnel.
+ ip mtu 1400 ## A usual value that leaves room for GRE and IPsec.
+ ip tcp adjust-mss 1360 ## 1400 minus 40 bytes of IP and TCP headers, so that TCP never needs fragments.
+ bandwidth 50000 ## In kbit/s. EIGRP keeps to half of this, and the tunnel default of 100 is far too little for many spokes.
+ ip nhrp network-id 1 ## Turns NHRP on. It only matters inside this router and isn’t sent.
+ ip nhrp authentication wan-demo ## Clear text, up to 8 characters. Invented here. It must match on every router.
+ ip nhrp map multicast dynamic ## Copies each multicast to every registered spoke. Without it, no Hello leaves the hub.
+ ip nhrp holdtime 300 ## How long others may use a mapping they get from this router. Older IOS releases default to 7200 seconds.
+ ip nhrp redirect ## Phase 3: tells the sender when a packet leaves through the tunnel it came in on.
+ tunnel source GigabitEthernet0/0/0 ## The interface with the public address.
+ tunnel mode gre multipoint ## No fixed far end. NHRP supplies it for each packet.
+ tunnel key 100 ## Optional, but it must match everywhere. It isn’t a password.
+router eigrp WAN
+ address-family ipv4 unicast autonomous-system 65
+  network 10.0.0.0 0.0.0.255 ## Runs EIGRP on the tunnel.
+  network 10.10.0.0 0.0.255.255 ## The networks behind the hub.
+  af-interface Tunnel0 ## Settings for one interface in named mode.
+   summary-address 10.10.0.0 255.255.0.0 ## The only route the spokes need. It also makes split horizon irrelevant here.
+note: For phase 2, leave out “ip nhrp redirect” and the summary, and add “no split-horizon” and “no next-hop-self” under af-interface Tunnel0. In classic EIGRP mode these are the interface commands “no ip split-horizon eigrp 65” and “no ip next-hop-self eigrp 65”.
+note: IPsec is one more line, “tunnel protection ipsec profile” with the name of a profile. The IPsec chapter builds the profile.
+verify: show dmvpn ## Every spoke is there with the state UP and the attribute D, for dynamic.
+verify: show ip nhrp redirect ## Which traffic is still taking the detour. A pair that stays on this list can’t build its shortcut.
+verify: show ip eigrp neighbors ## One neighbor per spoke, on Tunnel0.
+== junos none: Junos has no DMVPN. On SRX firewalls, Auto Discovery VPN (ADVPN) comes closest. The hub is the shortcut suggester: it sees traffic pass between two spokes and tells them over IKEv2 to build a direct IPsec tunnel. There is no NHRP and no GRE. The routes run over a point-to-multipoint st0 interface, usually with OSPF.
+== eos none: Arista EOS has no DMVPN. Its answer to the same problem is AutoVPN, part of its WAN routing. Routers tell a pair of BGP route reflectors how they can be reached, learn their public address behind NAT with STUN, and then build direct paths protected by IPsec. BGP does the work of NHRP, before any traffic flows.

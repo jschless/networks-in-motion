@@ -1,0 +1,88 @@
+<!--{"plane": "ctl", "title": "DMVPN", "short": "DMVPN", "blurb": "How branch routers find each other’s public address, build direct tunnels on demand, and why the routing design decides whether they do.", "lead": "A hub that knows where everyone is, and branches that ask it. Whether they ask at all depends on the next hop in the routing table.", "leaves": "Only traffic from S1 to S2 is followed. The way back does its own resolution. NHRP messages carry only the password extension. IOS adds others that record the path and detect NAT. IPsec isn’t shown, and with it S2 would wait to answer until the direct tunnel is encrypted. IOS lists more NHRP entries than the figures do, such as the spoke’s own network. EIGRP metrics use the IOS defaults for a tunnel, not the bandwidth in the configuration. In the hub figure, we found no document that promises how long an NHRP route survives without its hub, so test it on your release. Device output imitates IOS and hasn’t been compared with a device.", "scripts": ["tunnel", "dmvpn", "dmvpn-packets", "figs/dmvpn-reg", "figs/dmvpn-first", "figs/dmvpn-hub"]}-->
+<section id="dmvpn-register" data-nav="Registration"><h2>The hub learns where its spokes are</h2>
+<p>A hundred branches with a tunnel between each pair would need 4,950 tunnels. Dynamic Multipoint VPN (DMVPN) gives every router one tunnel interface instead. It is a multipoint GRE (mGRE) interface: it has an address and a source, but no destination. Something has to say which public address belongs to which router inside the tunnel. That is the job of the Next Hop Resolution Protocol (NHRP), which does for a tunnel what ARP does for a LAN. NHRP calls the public address the NBMA address, after the non-broadcast networks it was written for.</p><figure aria-labelledby="dmvpn-reg-t">
+  <div class="fighead" id="dmvpn-reg-set"><h3 id="dmvpn-reg-t">Register a spoke <small>Figure [[fig:dmvpn-reg]]. Pick what goes wrong with S2. Open a message to see the field that decides.</small></h3>
+<fieldset><legend>S2</legend><div class="seg-ctl">
+<label><input type="radio" name="dmvpn-reg-fault" id="dmvpn-reg-fault0" value="ok" checked><span>Works</span></label>
+<label><input type="radio" name="dmvpn-reg-fault" id="dmvpn-reg-fault1" value="key"><span>Wrong tunnel key</span></label>
+<label><input type="radio" name="dmvpn-reg-fault" id="dmvpn-reg-fault2" value="auth"><span>Wrong password</span></label>
+<label><input type="radio" name="dmvpn-reg-fault" id="dmvpn-reg-fault3" value="unique"><span>New address</span></label>
+<label><input type="radio" name="dmvpn-reg-fault" id="dmvpn-reg-fault4" value="move"><span>New address, not unique</span></label>
+</div></fieldset></div>
+  <div class="body" id="dmvpn-reg"></div>
+  <figcaption>HUB is 10.0.0.1 inside the tunnel and 192.0.2.1 outside. S2 is 10.0.0.12 inside. Its public address is 203.0.113.12, and later 203.0.113.77. EIGRP’s own messages aren’t drawn. The steps are evenly spaced, and the axis gives the time in seconds.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The spoke knows the hub, and the hub doesn’t need to know the spoke. That is why the hub’s configuration stays the same when you add a branch, and why a branch can have an address that its provider changes. The hub is the next hop server (NHS). It keeps each mapping for the hold time that the spoke asked for.</p></div><div><p>Registration does a second job that is easy to miss. A multipoint tunnel can’t send a multicast, because it has nobody to send it to. The hub copies each multicast to every spoke that has registered. No registration means no EIGRP or OSPF Hellos from the hub, so a registration problem usually looks like a routing problem.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>Check from the outside in</dt><dd>Can the public addresses ping each other? Does the spoke show up in <code>show dmvpn</code> on the hub? Is there a routing neighbor? Is there a route? Stop at the first no.</dd>
+<dt>Neighbors that come up and drop, over and over</dt><dd>Multicast works in one direction only. Look for the multicast map on the spoke, or “map multicast dynamic” on the hub.</dd></dl>
+<dl><dt>A shortcut to an address that is gone</dt><dd>The hub isn’t the only one with a mapping for S2. Another spoke that talked to S2 directly keeps the old address until its own hold time ends. A short hold time limits this as well.</dd>
+<dt>The password isn’t security</dt><dd>It crosses the internet in clear text. Without IPsec, anyone who reads it can register as one of your branches.</dd></dl></div>
+<div class="check"><h3>A branch comes back from a power cut with a new public address. It logs “unique address registered already(14)” and stays offline. What do you do?</h3><div>
+<button type="button" data-why="The hub read the request and answered it, so both the tunnel key and the password are right.">Correct the tunnel key</button>
+<button type="button" data-ok data-why="The hub still has the old address and was asked to defend it. Clear the entry on the hub to help the branch now, and configure “ip nhrp registration no-unique” on the branch for the next time.">Clear the entry on the hub, then turn off the unique flag on the branch</button>
+<button type="button" data-why="That works, but only when the old entry’s time is up. A longer hold time makes the next outage longer.">Raise the hold time</button></div><output></output></div>
+</section>
+<section id="dmvpn-phases" data-nav="Phases"><h2>The routing table decides who talks directly</h2>
+<p>The three phases of DMVPN are three answers to one question: how does a spoke find out that it could skip the hub?</p><figure aria-labelledby="dmvpn-first-t">
+  <div class="fighead" id="dmvpn-first-set"><h3 id="dmvpn-first-t">Ping from site to site <small>Figure [[fig:dmvpn-first]]. A sends two pings to B. Change the phase, then what HUB advertises. Click a router to see its mappings.</small></h3>
+<fieldset><legend>Phase</legend><div class="seg-ctl">
+<label><input type="radio" name="dmvpn-first-phase" id="dmvpn-first-phase0" value="1"><span>1</span></label>
+<label><input type="radio" name="dmvpn-first-phase" id="dmvpn-first-phase1" value="2"><span>2</span></label>
+<label><input type="radio" name="dmvpn-first-phase" id="dmvpn-first-phase2" value="3" checked><span>3</span></label>
+</div></fieldset><fieldset><legend>HUB advertises</legend><div class="seg-ctl">
+<label><input type="radio" name="dmvpn-first-routes" id="dmvpn-first-routes0" value="sum" checked><span>One summary</span></label>
+<label><input type="radio" name="dmvpn-first-routes" id="dmvpn-first-routes1" value="hub"><span>Each LAN, next hop HUB</span></label>
+<label><input type="radio" name="dmvpn-first-routes" id="dmvpn-first-routes2" value="keep"><span>Each LAN, next hop kept</span></label>
+</div></fieldset><fieldset><legend>Forgotten in phase 3</legend><div class="seg-ctl">
+<label><input type="radio" name="dmvpn-first-miss" id="dmvpn-first-miss0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="dmvpn-first-miss" id="dmvpn-first-miss1" value="redirect"><span>Redirect on HUB</span></label>
+<label><input type="radio" name="dmvpn-first-miss" id="dmvpn-first-miss2" value="shortcut"><span>Shortcut on S1</span></label>
+</div></fieldset></div>
+  <div class="body" id="dmvpn-first"></div>
+  <figcaption>NET is the internet. Yellow is the way S1 would send the next packet to B. Picking a phase also picks the routes it is usually built with. A is 10.10.1.10 and B is 10.10.2.20. B’s answers aren’t drawn. If the original next hop is kept in phase 3, HUB sends a redirect as well, which isn’t shown because S1 no longer needs it.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Phase 1: always through the hub</dt><dd>Only the hub has a multipoint tunnel. A spoke has an ordinary GRE tunnel to the hub, so no route can make it send anywhere else. It is simple, and the hub carries everything twice.</dd>
+<dt>Phase 2: the next hop is the question</dt><dd>Spokes have multipoint tunnels too. A spoke asks NHRP about the next hop in its routing table. If that is another spoke, it learns that spoke’s address. If it is the hub, it already has the answer and never asks.</dd></dl>
+<dl><dt>Phase 3: the hub speaks up</dt><dd>The hub sees a packet leave through the tunnel it came in on, and tells the sender. The spoke then asks about the final destination and gets a whole network in return. The routing table can stay as small as one summary.</dd>
+<dt>H or %</dt><dd>If the spoke has only a summary, NHRP adds a longer route, marked H. If it already has the exact route, NHRP keeps it and overrides the next hop, marked %.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>Phase 2 has a price that grows with the network. The hub must not change the next hop, and it can’t send a summary, because the next hop of a summary is always the hub. So every spoke carries every other spoke’s routes. Someone who adds a summary to tidy up turns phase 2 into phase 1. Nothing breaks, so nobody notices until the hub’s link is full.</p></div><div><p>Phase 3 fails just as quietly. Leave out the redirect or the shortcut, and all pings succeed. Look at a traceroute, and run it twice, because the first packets go through the hub even when everything is right. The hub also limits how often it repeats a redirect, so a direct path can take some seconds to appear.</p></div></div>
+<div class="check"><h3>A phase 2 network has direct tunnels between spokes. To shrink the routing tables, a colleague configures one summary on the hub. What happens to traffic between spokes?</h3><div>
+<button type="button" data-why="Existing mappings stay for a while, but they belong to next hops that no route uses any more. The routing table decides first.">The direct tunnels stay in use</button>
+<button type="button" data-ok data-why="The summary’s next hop is the hub. The spokes have a mapping for the hub, so they have no reason to ask for another. To use a summary, move to phase 3. Try it in figure [[fig:dmvpn-first]].">It all goes through the hub, without an error</button>
+<button type="button" data-why="The hub still knows every spoke and forwards for them. A clear failure would be easier to find.">It stops</button></div><output></output></div>
+</section>
+<section id="dmvpn-failure" data-nav="Hub failure"><h2>What a dead hub takes with it</h2>
+<p>The hub holds two things that spokes need: the mappings and the routes. Direct tunnels go around the hub, but the knowledge that leads to them came from it.</p><figure aria-labelledby="dmvpn-hub-t">
+  <div class="fighead" id="dmvpn-hub-set"><h3 id="dmvpn-hub-t">Lose the hub <small>Figure [[fig:dmvpn-hub]]. A already talks to B directly when H1 dies. Then A tries C for the first time.</small></h3>
+<fieldset><legend>Phase</legend><div class="seg-ctl">
+<label><input type="radio" name="dmvpn-hub-phase" id="dmvpn-hub-phase0" value="2"><span>2</span></label>
+<label><input type="radio" name="dmvpn-hub-phase" id="dmvpn-hub-phase1" value="3" checked><span>3</span></label>
+</div></fieldset><fieldset><legend>Hubs</legend><div class="seg-ctl">
+<label><input type="radio" name="dmvpn-hub-hubs" id="dmvpn-hub-hubs0" value="1" checked><span>One</span></label>
+<label><input type="radio" name="dmvpn-hub-hubs" id="dmvpn-hub-hubs1" value="2"><span>Two</span></label>
+</div></fieldset></div>
+  <div class="body" id="dmvpn-hub"></div>
+  <figcaption>The steps are evenly spaced, and the axis gives the time in seconds. EIGRP uses its default hold time of 15 seconds, and the mappings use 300. The two minutes until NHRP gives up on H1 are an example. It depends on the registration interval. In phase 3 with two hubs, S1 is set to prefer H1.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Phase 2 with one hub gives the odd result. The tunnel from S1 to S2 is up, its mapping is valid, and traffic still stops after 15 seconds. The route came from the hub, and it goes when the neighbor goes. In phase 3 the route for the shortcut comes from NHRP and is separate, so the pair can go on until the mapping expires.</p></div><div><p>With two hubs in one tunnel, each spoke registers with both and has both as routing neighbors. Then two timers matter. The routing protocol notices the dead hub after its hold time. NHRP notices when registrations go unanswered, which is slower with default timers. Set the hold time and registration timeout for NHRP with this in mind, not only the ones for EIGRP.</p></div></div>
+<div class="check"><h3>One hub, phase 2. The hub reboots. Two spokes with a direct tunnel lose each other after 15 seconds. Why?</h3><div>
+<button type="button" data-why="The packets went straight from spoke to spoke. That is why they survived the first 15 seconds.">Their packets went through the hub</button>
+<button type="button" data-why="The mapping lasts for its hold time, 300 seconds here. It was still valid.">The NHRP mapping expired</button>
+<button type="button" data-ok data-why="The spokes aren’t routing neighbors of each other, only of the hub. When that neighbor times out, all its routes go, including those with another spoke as next hop.">The routes came from the hub</button></div><output></output></div>
+</section>
+<section id="dmvpn-routing" data-nav="Routing"><h2>Match the routing protocol to the phase</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Protocol</th><th scope="col">Phase 1</th><th scope="col">Phase 2</th><th scope="col">Phase 3</th></tr></thead><tbody>
+<tr><th scope="row">EIGRP on the hub</th><td>Summary, or split horizon off</td><td>Split horizon off and next-hop-self off. No summary</td><td>Summary. Next-hop-self stays on</td></tr>
+<tr><th scope="row">OSPF network type</th><td>Point-to-multipoint</td><td>Broadcast, with the hub as DR and priority 0 on the spokes</td><td>Point-to-multipoint</td></tr>
+<tr><th scope="row">BGP on the hub</th><td>Default route or aggregate</td><td>Route reflector that leaves the next hop alone</td><td>Default route or aggregate</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><dl><dt>EIGRP</dt><dd>Split horizon stops the hub from sending a route out of the interface it came in on, and all spokes are on one interface. A summary isn’t affected, because the hub makes it itself. If you send individual routes, turn split horizon off in any phase. Make the spokes stub routers, as the EIGRP chapter explains.</dd>
+<dt>OSPF</dt><dd>IOS treats a tunnel as point-to-point. A hub with that type expects a single neighbor, so spokes push each other out. As a broadcast network, it keeps the original next hop, like a LAN. The DR must be the hub, because the spokes can’t hear each other’s multicasts. Point-to-multipoint needs no DR and makes the hub the next hop.</dd></dl>
+<dl><dt>OSPF doesn’t scale as well</dt><dd>The hub can’t summarize between routers in the same area. Spokes that share the tunnel’s area hold each other’s networks, and a change at one branch reaches them all. Large designs prefer EIGRP or BGP.</dd>
+<dt>BGP</dt><dd>A route reflector doesn’t change the next hop, which suits phase 2. In eBGP, a router also keeps a next hop that is in the subnet it shares with the neighbor. But if all spokes use the same AS number, each rejects the others’ routes as a loop. A default route from the hub avoids that in phases 1 and 3.</dd></dl></div>
+<h3 style="margin-top:18px">IPsec on top</h3>
+<div class="two"><div><p>GRE and NHRP encrypt nothing. In practice every DMVPN runs inside IPsec, with one “tunnel protection” line on the tunnel interface. The chapter GRE and IPsec explains the messages, the modes and the MTU. What DMVPN adds is that peers appear on demand. Spokes must be able to authenticate each other, not only the hub. One shared key for everybody does that until a single router is stolen. Certificates do it better.</p></div><div><p>It also adds a failure of its own. Everything through the hub works, but one pair of spokes never gets its direct tunnel. IPsec between the two is blocked, often by a firewall at one site that permits only the hub’s address. Look at <code>show dmvpn</code> on the spoke. An entry for the other spoke that stays in the state IKE or IPSEC points to encryption, and NHRP to a missing answer.</p></div></div>
+<p>A default route through the tunnel is another trap. The tunnel’s own packets then need a route to the public addresses that doesn’t lead into the tunnel. The clean solution puts the internet interface in a VRF of its own, a front-door VRF, and names it with “tunnel vrf”.</p>
+</section>
+<section id="dmvpn-config" data-nav="Configure"><h2>Configure it</h2>[[config:dmvpn-hub]]
+[[config:dmvpn-spoke]]</section>
+<section id="dmvpn-labs" data-nav="Labs"><h2>Now do it on real routers</h2><p>These labs run on VyOS, so the commands differ from the ones above. The mechanisms are the same, and the phase 2 lab shows where they aren’t.</p><ul class="labs"><li>[[nl:dmvpn-phase1]]: register three spokes and prove that the hub is in the path.</li><li>[[nl:debug-dmvpn-phase1]]: registration works and traffic doesn’t. Find out why.</li><li>[[nl:dmvpn-phase2]]: compare a kept next hop with what the router really does.</li><li>[[nl:dmvpn-phase3]]: build redirect and shortcut over one summary.</li><li>[[nl:dmvpn-phase3-ipsec-capstone]]: protect all of it with certificates.</li></ul></section>
