@@ -24,13 +24,13 @@
   }
 
   /* Ethernet II, with an 802.1Q tag when the frame is on a trunk. */
-  function ether(p, { smac, dmac, tag }, type, name) {    p.layer('Ethernet II', `${smac} → ${dmac}`);
+  function ether(p, { smac, dmac, tag, pcp = 0 }, type, name) {    p.layer('Ethernet II', `${smac} → ${dmac}`);
     p.f('Destination', dmac, mac(dmac), dmac === 'ff:ff:ff:ff:ff:ff' ? 'Broadcast. Every switch floods this through the whole VLAN.' : dmac.startsWith('01:00:5e') ? 'A multicast MAC built from the IP group address, so switches deliver it to every port in the VLAN.' : 'The next hop’s MAC address, not the final destination’s. It is rewritten at every router.');
     p.f('Source', smac, mac(smac), 'The interface that sent this frame on this link.');
     if (tag) {
       p.layer('802.1Q tag', `VLAN ${tag}`, true);
       p.f('Tag type', '0x8100', u16(0x8100), 'Sits where the EtherType would be and says that a VLAN tag follows. Only frames on trunks carry this.');
-      p.f('Priority and VLAN ID', `priority 0, VLAN ${tag}`, u16(tag), 'Three bits of priority, one drop-eligible bit, then twelve bits of VLAN ID. The receiving switch uses the VLAN ID and removes the tag before an access port.');
+      p.f('Priority and VLAN ID', `priority ${pcp}, VLAN ${tag}`, u16(pcp * 8192 + tag), 'Three bits of priority, one drop-eligible bit, then twelve bits of VLAN ID. The receiving switch uses the VLAN ID and removes the tag before an access port.');
     }
     p.f('Type', `${hex(type, 4)}, ${name}`, u16(type), `Tells the receiver to hand the payload to ${name}.`);
   }

@@ -63,6 +63,11 @@ Check values and field names, not Wireshark's wording, which changes between ver
 
 Addresses: use 10.0.0.0/8 inside, 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24 outside, 2001:db8::/32 for IPv6, and MACs that start 02:00:00.
 
+## Tunnels and QoS
+`Tunnel` in `src/js/tunnel.js` puts one packet inside another: `gre(p, h, { key }, p => { … })`, `greHeader` for GRE inside ESP, and `esp(p, h, { spi, seq, next, natt, opened }, p => { … })`. `h` is the outer header and the function adds the inner packet with `Wire.ip4`, `udpOn` or `tcpOn`. `opened: true` shows what the two ends see. Offer it beside the sealed packet, and don't give it to Wireshark. `espBytes(n, natt)` is the size ESP adds up to. List `tunnel` in your page's `scripts` before your own files. `test/tunnel.test.js` shows how to call all of it.
+
+A frame's 802.1Q priority is `pcp` beside `tag`. DSCP is `tos` (the DSCP value times 4) with `tosName`.
+
 ## Wireless
 Models and packets: `Radio` (`radio.js`) and `RadioPackets` (`radio-packets.js`). Drawing: `Floor` and `Band` (`floor.js`). List the ones you use in `scripts`, in that order. `test/radio.test.js` and `figs/airtime-floor.js` show how to call them.
 

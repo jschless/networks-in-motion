@@ -44,13 +44,19 @@
   ]
  },
  {
-  "part": "Enterprise routing",
+  "part": "Enterprise routing and WAN",
   "chapters": [
    "ospf-neighbors",
    "ospf-lsas",
    "ospf-paths",
    "ospf-areas",
-   "ospf-convergence"
+   "ospf-convergence",
+   "eigrp",
+   "routecontrol",
+   "qos",
+   "ipsec",
+   "dmvpn",
+   "multicast"
   ]
  }
 ]
