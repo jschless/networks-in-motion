@@ -48,6 +48,6 @@ test('packets', { skip: T.missing }, () => {
   for (const n of [1, 2, 3, 4, 5, 6, 11, 12]) has(new RegExp(`Message Type: ${n}\\b`, 'i'));
   for (const n of [0, 1, 2, 3]) has(new RegExp(`Discovery Type: (.*\\()?${n}\\b`, 'i'));
   has(/Active WTPs: 12\b/i); has(/Max WTPs: 250\b/i); has(/AC Name: WLC/i); has(/WTP Name: AP1/i); has(/Echo Request \(Sec\): 30/i); has(/Result Code: .*\b12\b/i); has(/RSSI \(dBm\): -58/i); has(/SNR \(dB\): 37/i); has(/Data Rate \(Mbps\): 240?\b/i);
-  has(/Destination Port: 5246/i); has(/Destination Port: 5247/i); has(/Keep-?Alive/i); has(/43\)?[^\n]*\n\s*Length: 6\b/i); assert.ok(all.some(p => Buffer.from(p.bytes).includes(Buffer.from('2b06f1040a006314', 'hex'))), 'option 43 bytes'); has(/cisco-capwap-controller\.example\.com/i); has(/2021-03-01/); has(/2030-03-01/); has(/Certificate Expired/i); has(/To DS: 1/i); has(/From DS: 1/i); has(/QoS Data/i); has(/ID: 120\b/); has(/ID: 20\b/);
+  has(/Destination Port: 5246/i); has(/Destination Port: 5247/i); has(/Keep-?Alive/i); has(/43\)?[^\n]*\n\s*Length: 6\b/i); assert.ok([...wired.values()].some(p => Buffer.from(p.bytes).includes(Buffer.from('2b06f1040a006314', 'hex'))), 'option 43 bytes'); has(/cisco-capwap-controller\.example\.com/i); has(/2021-03-01/); has(/2030-03-01/); has(/Certificate Expired/i); has(/To DS: 1/i); has(/From DS: 1/i); has(/QoS Data/i); has(/ID: 120\b/); has(/ID: 20\b/);
   const over = T.has(T.judge([...air.values()], { link: 127, prefs: ['wlan.check_checksum:TRUE'] })); over(/Protected flag: Data is protected/i); over(/QoS Data/i);
 });
