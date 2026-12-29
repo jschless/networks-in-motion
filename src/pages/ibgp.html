@@ -1,0 +1,89 @@
+<!--{"plane": "ctl", "title": "iBGP at scale: full mesh and route reflectors", "short": "iBGP at scale", "blurb": "Why a route stops one hop into your network, what a route reflector changes, and how a reflector can send your traffic in circles.", "lead": "BGP between two companies passes routes on. BGP inside one company doesn’t, and that one rule shapes every large network.", "leaves": "Every figure follows one prefix and one ISP. All paths tie on local preference, AS path length, origin and MED, so the steps before those never matter here. Sessions are already up, and messages arrive one after another in a fixed order. Real routers send many routes at once and wait a moment between updates. OSPF reacts at once, and equal-cost paths are left out. The reflector returns a client’s route to that client, as IOS does. Other systems may not. Only figure [[fig:ibgp-rr]] draws that copy. Device output imitates IOS and hasn’t been compared with a device.", "scripts": ["bgp-wire", "ibgp", "ibgp-packets", "figs/ibgp-spread", "figs/ibgp-rr", "figs/ibgp-exit"]}-->
+<section id="ibgp-rule" data-nav="One hop"><h2>A route from an iBGP peer goes no further</h2>
+<p>Sessions between routers of the same autonomous system (AS) are iBGP. Sessions to another AS are eBGP. A router passes an eBGP route on to everyone. It doesn’t pass an iBGP route on to another iBGP peer.</p><figure aria-labelledby="ibgp-spread-t">
+  <div class="fighead" id="ibgp-spread-set"><h3 id="ibgp-spread-t">Get one route to five routers <small>Figure [[fig:ibgp-spread]]. The first steps show sessions, and the pings show the real links. Click a line to cut it, or a router to see its BGP table.</small></h3>
+<fieldset><legend>iBGP sessions</legend><div class="seg-ctl">
+<label><input type="radio" name="ibgp-spread-mesh" id="ibgp-spread-mesh0" value="partial" checked><span>Along the links</span></label>
+<label><input type="radio" name="ibgp-spread-mesh" id="ibgp-spread-mesh1" value="full"><span>Full mesh</span></label>
+<label><input type="radio" name="ibgp-spread-mesh" id="ibgp-spread-mesh2" value="rr"><span>Reflector R3</span></label>
+</div></fieldset><fieldset><legend>Next hop that R1 sends</legend><div class="seg-ctl">
+<label><input type="radio" name="ibgp-spread-nh" id="ibgp-spread-nh0" value="keep"><span>Unchanged</span></label>
+<label><input type="radio" name="ibgp-spread-nh" id="ibgp-spread-nh1" value="self" checked><span>Next hop self</span></label>
+<label><input type="radio" name="ibgp-spread-nh" id="ibgp-spread-nh2" value="igp"><span>Unchanged, link in OSPF</span></label>
+</div></fieldset><fieldset><legend>Clients of the reflector</legend><div class="seg-ctl">
+<label><input type="radio" name="ibgp-spread-clients" id="ibgp-spread-clients0" value="all" checked><span>All four</span></label>
+<label><input type="radio" name="ibgp-spread-clients" id="ibgp-spread-clients1" value="one"><span>R5 forgotten</span></label>
+<label><input type="radio" name="ibgp-spread-clients" id="ibgp-spread-clients2" value="two"><span>R1 and R5 forgotten</span></label>
+</div></fieldset><fieldset><legend>R4, in the middle</legend><div class="seg-ctl">
+<label><input type="radio" name="ibgp-spread-core" id="ibgp-spread-core0" value="bgp" checked><span>Runs BGP</span></label>
+<label><input type="radio" name="ibgp-spread-core" id="ibgp-spread-core1" value="none"><span>Doesn’t</span></label>
+</div></fieldset></div>
+  <div class="body" id="ibgp-spread"></div>
+  <figcaption>R1 to R5 are in AS 65000 and run OSPF, with the costs shown on the links. Their loopbacks are 10.255.0.1 to 10.255.0.5, and all iBGP sessions run between loopbacks. A dashed bar means that the router has the route and can’t use it.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The rule exists because of loops. Between companies, each AS adds its number to the AS path, and a router refuses a route that already has its own number. Inside one AS the path doesn’t change, so nobody could tell a new route from an old one that came back. The rule is a blunt answer: an iBGP route travels one session and stops.</p></div><div><p>So every router that brings routes in needs a session to every other router. That is a full mesh, with n(n − 1)/2 sessions. Ten routers need 45, fifty need 1,225 and a hundred need 4,950. Each new router also means a change on all the others. A route reflector ends that, by being allowed to break the rule.</p></div></div>
+<h3 style="margin-top:18px">Hearing a route isn’t enough</h3>
+<div class="two"><dl><dt>The next hop has to be reachable</dt><dd>iBGP leaves the next hop as it was, so it points to the ISP’s router. If your IGP doesn’t know that link, the path is unusable. IOS lists it without the &gt; mark and says “inaccessible”. Junos hides it.</dd>
+<dt>Next hop self</dt><dd>The border router puts its own loopback in instead. That is the usual choice, because the IGP then carries only your own addresses.</dd></dl>
+<dl><dt>Every router on the way needs the route</dt><dd>Each router looks the packet up again. If one in the middle has no BGP, it drops what its neighbors send. Run BGP on all of them, or hide the packets from the middle with MPLS, as the MPLS and LDP chapter shows.</dd>
+<dt>A session isn’t a link</dt><dd>Sessions between loopbacks survive as long as the IGP finds some way. Sessions between interface addresses die with the interface.</dd></dl></div>
+<div class="check"><h3>R3 is a reflector. You forgot to make R5 a client. What does R5 get?</h3><div>
+<button type="button" data-why="A client’s route goes to all iBGP peers, clients or not. R5 misses only routes from other non-clients.">Nothing</button>
+<button type="button" data-ok data-why="A route from a client is sent to everyone. A route from a non-client is sent only to clients. So one forgotten line looks harmless, and the fault appears when a second non-client has a route that R5 needs. Try both in figure [[fig:ibgp-spread]].">Every route that comes from a client</button>
+<button type="button" data-why="The type of route doesn’t matter. What counts is whether the sender or the receiver is a client.">Only routes that R3 itself brings in</button></div><output></output></div>
+</section>
+<section id="ibgp-reflect" data-nav="Reflectors"><h2>Two new attributes replace the AS path</h2>
+<p>If reflectors pass iBGP routes on, loops are possible again. So a reflector writes two things into every route it reflects: who brought it into the AS, and which clusters it has passed. A cluster is a reflector with its clients.</p><figure aria-labelledby="ibgp-rr-t">
+  <div class="fighead" id="ibgp-rr-set"><h3 id="ibgp-rr-t">Two reflectors, and what they refuse <small>Figure [[fig:ibgp-rr]]. C1 has a route and C2 wants it. A cross marks a copy that the receiver refuses. Pick a fault, then change the cluster ID and try again.</small></h3>
+<fieldset><legend>Cluster ID of RR1 and RR2</legend><div class="seg-ctl">
+<label><input type="radio" name="ibgp-rr-id" id="ibgp-rr-id0" value="same" checked><span>The same</span></label>
+<label><input type="radio" name="ibgp-rr-id" id="ibgp-rr-id1" value="own"><span>Each its own</span></label>
+</div></fieldset><fieldset><legend>What fails</legend><div class="seg-ctl">
+<label><input type="radio" name="ibgp-rr-fault" id="ibgp-rr-fault0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="ibgp-rr-fault" id="ibgp-rr-fault1" value="one"><span>Session C1–RR2</span></label>
+<label><input type="radio" name="ibgp-rr-fault" id="ibgp-rr-fault2" value="two"><span>Also RR1–C2</span></label>
+<label><input type="radio" name="ibgp-rr-fault" id="ibgp-rr-fault3" value="dead"><span>RR1 itself</span></label>
+</div></fieldset></div>
+  <div class="body" id="ibgp-rr"></div>
+  <figcaption>The clients have a session to each reflector and none to each other. The reflectors are ordinary iBGP peers of each other. The text beside a line says where that router’s best path came from. Square brackets show the cluster list, newest first, and .100 stands for the shared ID 10.255.0.100. C1 uses next hop self. The last part of each address: RR1 is .1, RR2 is .2, C1 is .11 and C2 is .12.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>ORIGINATOR_ID</dt><dd>The router ID of the router that brought the route into the AS. The first reflector adds it. A router that finds its own ID there ignores the route.</dd>
+<dt>CLUSTER_LIST</dt><dd>Each reflector puts its cluster ID in front. A reflector that finds its own ID ignores the route. The list works like an AS path inside the AS.</dd></dl>
+<dl><dt>What a reflector doesn’t change</dt><dd>Next hop, local preference, MED and AS path stay as they were. Reflecting says nothing about where packets go.</dd>
+<dt>Both count as tiebreakers</dt><dd>Late in the decision, the originator ID replaces the router ID of the peer. If that ties, the shorter cluster list wins.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>The same cluster ID on both reflectors is the older advice. Each keeps only the copy that comes straight from a client, so the tables are smaller. The price is that they ignore each other’s routes. If each reflector has lost one session to a different client, those two clients can’t reach each other, although every router is up.</p></div><div><p>Different IDs cost some memory and survive that. They are also the default, because the cluster ID is the router ID unless you set it. Use one shared ID only when memory is short and every client has a session to every reflector that shares it. The number itself has no meaning outside the reflectors.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p>A duplicate router ID is a nasty fault here. Two routers with the same ID each think that the other’s reflected routes are their own, and ignore them. A session between them would refuse to come up and tell you. With a reflector in between, both sessions are fine and the routes are just missing.</p></div><div><p>Clients may have clients of their own, so reflectors can be stacked in levels. The reflectors of the top level aren’t clients of anyone, so they need a full mesh among themselves. The same holds for any router that is nobody’s client.</p></div></div>
+<div class="check"><h3>RR1 and RR2 share a cluster ID. C1 has lost its session to RR2, and C2 has lost its session to RR1. Does C2 get C1’s routes?</h3><div>
+<button type="button" data-why="RR1 does send them to RR2. RR2 finds the shared cluster ID in the list and refuses them.">Yes, through both reflectors</button>
+<button type="button" data-ok data-why="RR2 is the only reflector that C2 can hear, and RR2 refuses everything that carries the shared ID. With an ID of its own, RR2 would accept the routes and reflect them. Figure [[fig:ibgp-rr]] shows both.">No</button>
+<button type="button" data-why="Clients don’t need a session to each other. That is the point of a reflector. With different cluster IDs, C2 would have the routes.">No, unless C1 and C2 also have a session, whatever the cluster IDs are</button></div><output></output></div>
+</section>
+<section id="ibgp-place" data-nav="Placement"><h2>A reflector passes on its own choice, not yours</h2>
+<p>BGP passes on only its best path. If two exits are equally good, the best one is the nearest one, and a reflector measures that from where it stands. Its clients get that answer, wherever they are.</p><figure aria-labelledby="ibgp-exit-t">
+  <div class="fighead" id="ibgp-exit-set"><h3 id="ibgp-exit-t">Which exit does each router learn? <small>Figure [[fig:ibgp-exit]]. W and E both reach the ISP. Change who has a session with whom. Click a link to cut it, or a router to see its BGP table.</small></h3>
+<fieldset><legend>iBGP design</legend><div class="seg-ctl">
+<label><input type="radio" name="ibgp-exit-design" id="ibgp-exit-design0" value="full"><span>Full mesh</span></label>
+<label><input type="radio" name="ibgp-exit-design" id="ibgp-exit-design1" value="one"><span>One reflector, RR</span></label>
+<label><input type="radio" name="ibgp-exit-design" id="ibgp-exit-design2" value="add"><span>RR sends all paths</span></label>
+<label><input type="radio" name="ibgp-exit-design" id="ibgp-exit-design3" value="cross" checked><span>W and E reflect, crossed</span></label>
+<label><input type="radio" name="ibgp-exit-design" id="ibgp-exit-design4" value="near"><span>W and E reflect, nearest</span></label>
+</div></fieldset></div>
+  <div class="body" id="ibgp-exit"></div>
+  <figcaption>The lines are real links, each with an OSPF cost of 10. Updates run along them, even when a session skips a router. W and E use next hop self. A looping packet is stopped here after eight hops so that the figure ends. A real one goes on until its TTL is used up.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>A wrong exit</dt><dd>Traffic arrives, only slower, over links that were meant for something else. You notice it in a traceroute or on a full link. In a full mesh each router would have picked its own nearest exit.</dd>
+<dt>A loop</dt><dd>Two neighbors have been told different exits, and each one’s way out leads through the other. Traceroute shows two addresses taking turns. BGP looks perfect on every router. It isn’t a passing state, so waiting doesn’t help.</dd></dl>
+<dl><dt>Follow the links</dt><dd>Make a router the client of a reflector near it, so that both see the same exit as the nearest. The way from a client to its reflector shouldn’t run through another cluster’s clients.</dd>
+<dt>Redundant and safe</dt><dd>Give each client two reflectors in its own region. Two in a far region protect the session and still give the wrong exit.</dd></dl></div>
+<h3 style="margin-top:18px">When the reflector can’t be nearby</h3>
+<div class="two"><div><p>Many networks use a pair of reflectors that carry no traffic at all, often virtual machines. They stand in one place and can’t be near everyone. Two extensions help. With additional paths, the reflector sends several paths for a prefix, and the client chooses. Both ends must support it, and tables grow. With optimal route reflection (RFC 9107), the reflector works out the nearest exit from the client’s position. The clients need no change, but not every platform has it.</p></div><div><p>MPLS or another tunnel from the first router to the exit prevents the loop. Only the first router looks up the destination, so nobody in the middle can disagree. The exit may still be the far one. Hidden paths have a second cost: a client that knows one path can’t share load over two, and has no spare ready when the exit fails.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>Next hop self on a reflector</dt><dd>It looks like a quick fix for “inaccessible”. On IOS it does nothing for reflected routes, unless you add the word all. On EOS, and with a careless Junos policy, it does work, and then all traffic runs through the reflector. Set it on the border routers.</dd></dl>
+<dl><dt>Confederations</dt><dd>The other way out of the full mesh splits the AS into smaller ones with private numbers, each with its own mesh. Between them, sessions behave like eBGP, but next hop, local preference and MED stay as they are. The inner numbers go into a separate part of the AS path. It stops loops, doesn’t count as length, and is removed at the outer border. Moving an existing network to one means changing the AS number on every router, so most networks use reflectors.</dd></dl></div>
+<div class="check"><h3>Traceroute to an outside address alternates between two of your routers. Both have a valid best BGP path. What do you compare first?</h3><div>
+<button type="button" data-why="A next hop without a route makes a path unusable, and then packets are dropped, not passed back and forth.">Whether the next hop is reachable</button>
+<button type="button" data-ok data-why="Two next hops that each lead through the other router make this loop. Then look at which reflector told each router, and whether the sessions follow the links.">The BGP next hop on each router, and the IGP path to it</button>
+<button type="button" data-why="A copy refused for its cluster list is a missing route. Here both routers have one.">The cluster IDs</button></div><output></output></div>
+</section>
+<section id="ibgp-config" data-nav="Configure"><h2>Configure it</h2>[[config:ibgp-reflector]]
+[[config:ibgp-border]]</section>
+<section id="ibgp-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:bgp-basics]]: run into the next hop problem on a real iBGP session, then fix it.</li><li>[[nl:bgp-path-selection]]: two border routers of one AS, with next hop self between them.</li><li>[[nl:mpls-sr-isis-bgp]]: a route reflector that serves only VPN routes. Look for the originator and the cluster list on a client.</li><li>[[rf:lab24_bgp_scaling_patterns]]: write the reflection logic.</li></ul></section>

@@ -1,0 +1,47 @@
+title: The border router
+intro: This is C1 from the same figure. It has the outside link to the ISP and a session to each reflector, and it puts itself in as the next hop.
+== ios
+router bgp 65000
+ bgp router-id 10.255.0.11 ## The other routers see this as the originator of its routes.
+ neighbor 192.0.2.1 remote-as 64500 ## The ISP. A different AS, so eBGP.
+ neighbor RR peer-group ## A group, so that the settings are written once.
+ neighbor RR remote-as 65000 ## Both reflectors are iBGP peers.
+ neighbor RR update-source Loopback0 ## Loopback to loopback.
+ neighbor 10.255.0.1 peer-group RR ## The first reflector.
+ neighbor 10.255.0.2 peer-group RR ## The second reflector.
+ address-family ipv4
+  neighbor 192.0.2.1 activate ## Turns IPv4 routes on for the ISP.
+  neighbor RR next-hop-self ## Outside routes now point to 10.255.0.11, which is in OSPF. It is off by default.
+  neighbor 10.255.0.1 activate ## The first reflector.
+  neighbor 10.255.0.2 activate ## The second one. A client with one session has no redundancy.
+note: The other way is to leave the next hop alone and put 192.0.2.0/30 into OSPF as a passive interface. Then every outside link is a route in OSPF.
+verify: show ip bgp neighbors 10.255.0.1 advertised-routes ## The Next Hop column should show 10.255.0.11.
+verify: show ip bgp 198.51.100.0 ## Run it on another router. “inaccessible” means that the next hop has no route.
+== junos
+set routing-options router-id 10.255.0.11 ## The originator that other routers see.
+set routing-options autonomous-system 65000 ## The AS of this router.
+set policy-options policy-statement NHS term OUTSIDE from protocol bgp ## Only BGP routes.
+set policy-options policy-statement NHS term OUTSIDE from route-type external ## And only those from eBGP. Without this line on a reflector, the policy also changes reflected routes.
+set policy-options policy-statement NHS term OUTSIDE then next-hop self ## There is no accept, so the default policy still decides what is sent.
+set protocols bgp group ISP type external ## eBGP.
+set protocols bgp group ISP peer-as 64500 ## The ISP’s AS.
+set protocols bgp group ISP neighbor 192.0.2.1 ## The ISP’s end of the link.
+set protocols bgp group RR type internal ## iBGP.
+set protocols bgp group RR local-address 10.255.0.11 ## Loopback to loopback.
+set protocols bgp group RR export NHS ## Junos has no next-hop-self command for a neighbor. It is a policy.
+set protocols bgp group RR neighbor 10.255.0.1 ## The first reflector.
+set protocols bgp group RR neighbor 10.255.0.2 ## The second reflector.
+verify: show route advertising-protocol bgp 10.255.0.1 ## Junos writes “Self” as the next hop.
+verify: show route hidden ## Run it on another router. A BGP route with an unreachable next hop is hidden, not marked.
+== eos
+router bgp 65000
+   router-id 10.255.0.11 ## The originator that other routers see.
+   neighbor 192.0.2.1 remote-as 64500 ## The ISP, over eBGP.
+   neighbor RR peer group ## A group, so that the settings are written once.
+   neighbor RR remote-as 65000 ## iBGP.
+   neighbor RR update-source Loopback0 ## Loopback to loopback.
+   neighbor RR next-hop-self ## Off by default, as on IOS.
+   neighbor 10.255.0.1 peer group RR ## The first reflector.
+   neighbor 10.255.0.2 peer group RR ## The second reflector.
+verify: show ip bgp neighbors 10.255.0.1 advertised-routes ## The next hop should be 10.255.0.11.
+verify: show ip bgp 198.51.100.0/24 ## Run it on another router, and check that the path is valid.

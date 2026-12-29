@@ -1,0 +1,50 @@
+title: A route reflector
+intro: This is RR1 from figure 2 of this chapter, with its own cluster ID. C1 (10.255.0.11) and C2 (10.255.0.12) are clients, and RR2 (10.255.0.2) is an ordinary iBGP peer. RR2 has the same lines with the addresses swapped. The clients need nothing special and don’t know that they are clients.
+== ios
+router bgp 65000
+ bgp router-id 10.255.0.1 ## Set it by hand. It becomes the ORIGINATOR_ID of routes this router brings in, so two routers with the same ID ignore each other’s reflected routes.
+ bgp cluster-id 10.255.0.1 ## The default is the router ID, so this line only makes it visible. For a shared cluster, both reflectors would have the same value here.
+ neighbor CLIENTS peer-group ## A group, so that the settings are written once.
+ neighbor CLIENTS remote-as 65000 ## The same AS, so these are iBGP sessions.
+ neighbor CLIENTS update-source Loopback0 ## The session survives a link failure as long as the IGP knows another way.
+ neighbor 10.255.0.11 peer-group CLIENTS ## C1, a client.
+ neighbor 10.255.0.12 peer-group CLIENTS ## C2, a client.
+ neighbor 10.255.0.2 remote-as 65000 ## RR2, the other reflector. It is a non-client.
+ neighbor 10.255.0.2 update-source Loopback0 ## Loopback to loopback again.
+ address-family ipv4
+  neighbor CLIENTS route-reflector-client ## The whole feature is this line. Adding or removing it resets the sessions of these neighbors.
+  neighbor 10.255.0.11 activate ## Turns IPv4 routes on for this neighbor.
+  neighbor 10.255.0.12 activate ## The same for C2.
+  neighbor 10.255.0.2 activate ## No client line here, so RR2 gets the clients’ routes and not those of other non-clients.
+note: Don’t add next-hop-self here to repair missing next hops. IOS ignores it for reflected routes, unless you add the word all. That word puts the reflector into the path of all traffic.
+verify: show ip bgp neighbors 10.255.0.11 | include Reflector ## Expect “Route-Reflector Client”. No output means that the line is missing for this neighbor.
+verify: show ip bgp 198.51.100.0 ## A client’s route says “Received from a RR-client”. On C2, look for Originator and Cluster list.
+== junos
+set routing-options router-id 10.255.0.1 ## Set by hand, for the same reason as on IOS.
+set routing-options autonomous-system 65000 ## The AS of this router.
+set protocols bgp group CLIENTS type internal ## An iBGP group. No peer AS is needed.
+set protocols bgp group CLIENTS local-address 10.255.0.1 ## The equivalent of update-source.
+set protocols bgp group CLIENTS cluster 10.255.0.1 ## Makes this router a reflector, and every neighbor in this group a client. There is no line for a single neighbor.
+set protocols bgp group CLIENTS neighbor 10.255.0.11 ## C1, a client.
+set protocols bgp group CLIENTS neighbor 10.255.0.12 ## C2, a client.
+set protocols bgp group REFLECTORS type internal ## A second group without a cluster line, for non-clients. If RR2 were in the first group, it would be a client.
+set protocols bgp group REFLECTORS local-address 10.255.0.1 ## Loopback to loopback again.
+set protocols bgp group REFLECTORS neighbor 10.255.0.2 ## RR2, a non-client.
+verify: show route advertising-protocol bgp 10.255.0.12 ## What RR1 sends to C2. Compare the next hop: it should be C1, not RR1.
+verify: show route 198.51.100.0/24 detail ## On C2, this lists the cluster list and the originator ID.
+== eos
+router bgp 65000
+   router-id 10.255.0.1 ## Set by hand, for the same reason as on IOS.
+   bgp cluster-id 10.255.0.1 ## The same as the default here. Both reflectors of a shared cluster would have one value.
+   bgp route-reflector preserve-attributes ##! Keeps the next hop, local preference and MED of reflected routes as they were, even if next-hop-self is set. EOS doesn’t do that by default.
+   neighbor CLIENTS peer group ## IOS writes this with a hyphen, and older EOS releases do, too.
+   neighbor CLIENTS remote-as 65000 ## The same AS, so iBGP.
+   neighbor CLIENTS update-source Loopback0 ## Loopback to loopback.
+   neighbor CLIENTS route-reflector-client ## The peers in this group are clients.
+   neighbor 10.255.0.11 peer group CLIENTS ## C1, a client.
+   neighbor 10.255.0.12 peer group CLIENTS ## C2, a client.
+   neighbor 10.255.0.2 remote-as 65000 ## RR2, a non-client.
+   neighbor 10.255.0.2 update-source Loopback0 ## Loopback to loopback again.
+note: IPv4 is on for every neighbor by default in EOS, so there is no activate line.
+verify: show ip bgp neighbors 10.255.0.12 advertised-routes ## What C2 gets. The next hop should be C1.
+verify: show ip bgp 198.51.100.0/24 ## On C2, look for the originator and the cluster list.
