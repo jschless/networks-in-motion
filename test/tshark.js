@@ -21,8 +21,7 @@ function judge(all, { allow = [], prefs = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wire-')), file = path.join(dir, 'all.pcap');
   fs.writeFileSync(file, Buffer.concat(parts));
   const run = (...a) => execFileSync('tshark', ['-r', file, '-o', 'ip.check_checksum:TRUE', '-o', 'tcp.check_checksum:TRUE', '-o', 'udp.check_checksum:TRUE', ...prefs.flatMap(p => ['-o', p]), ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1e9 });
-  /* Older versions write "Type: 3 (Name)", newer ones "Type: Name (3)". Give the tests both. */
-  const text = run('-V').split('\n').flatMap(l => { const m = l.match(/^(\s*[^:]+: )(.+?) \((.+)\)$/); return m ? [l, `${m[1]}${m[3]} (${m[2]})`] : [l]; }).join('\n');
+  const text = run('-V');
   assert.equal(run('-Y', '_ws.malformed || ip.checksum.status == 0 || icmp.checksum.status == 0 || tcp.checksum.status == 0 || udp.checksum.status == 0 || icmpv6.checksum.status == 0').trim(), '');
   const bad = text.split('\n').filter(l => /\[incorrect|incorrect, should|Malformed|Expert Info \((Error|Warning)/i.test(l) && !allow.some(a => l.includes(a)));
   assert.deepEqual(bad, []);
@@ -33,6 +32,8 @@ function judge(all, { allow = [], prefs = [] } = {}) {
    so one run against another Wireshark version shows everything that differs. */
 function has(text) {
   const misses = [];
+  /* Older versions write "Type: 3 (Name)", newer ones "Type: Name (3)". Search a copy with the older order too. */
+  text += '\n' + text.replace(/^([^:\n]+: )(.+) \((\d+|0x[0-9a-f]+)\)$/gmi, '$1$3 ($2)');
   after(() => assert.equal(misses.join('\n'), ''));
   return re => {
     if (re.test(text)) return;

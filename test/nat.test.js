@@ -59,7 +59,7 @@ test('packets', { skip: T.missing }, () => {
   const list = [...seen.values()]; T.wellFormed(list); const text = T.judge(list, { allow: ['Connection reset (RST)'] }).toLowerCase();
   /* The error as A gets it: the quoted packet has A's own address and port again, and both of its checksums are right. */
   const err = run({ type: 'pat', proto: 'udp' }).hops, forB = err.at(-1), e = T.judge([P.frame(forB)]).toLowerCase();
-  assert.match(e, /type: 3\b[\s\S]*code: 3\b[\s\S]*source address: 10\.0\.1\.20\b[\s\S]*source port: 50000\b/);
+  T.has(e)(/type: 3\b[\s\S]*code: 3\b[\s\S]*source address: 10\.0\.1\.20\b[\s\S]*source port: 50000\b/);
   const orig = P.words(err[6].p), quoted = P.words(forB.p).slice(7); assert.deepEqual(quoted[6].bytes, orig[6].bytes, 'the quoted UDP checksum is the one that B wrote');
   for (const re of [/source port: 1024\b/, /destination port: 1024\b/, /identifier \(be\): 1024\b/, /source address: 203\.0\.113\.2\b/, /source address: 198\.51\.100\.11\b/, /destination port: 443\b/, /flags: 0x014/, /flags: 0x012/]) assert.match(text, re);
 });

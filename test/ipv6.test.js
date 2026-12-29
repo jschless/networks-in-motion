@@ -67,6 +67,6 @@ test('packets', { skip: T.missing }, () => {
   for (const p of list) if (p.bytes[20] === 58) assert.equal(p.bytes[21], 255, 'neighbor discovery needs hop limit 255');
   const text = T.judge(list).toLowerCase(), has = T.has(text);
   has(/type: neighbor solicitation \(135\)[\s\S]*?target address: fe80::ff:fe00:a\b/); has(/source address: ::\n/); has(/type: router solicitation \(133\)/); has(/type: router advertisement \(134\)/);
-  has(/managed address configuration: set/); has(/other configuration: set/); has(/router lifetime \(s\): 1800/); has(/\(default router preference\): high/); has(/autonomous address.configuration flag ?\(a\): not set/); has(/autonomous address-configuration flag\(a\): set/); has(/valid lifetime: 2592000/); has(/preferred lifetime: 604800/); has(/recursive dns servers?: 2001:db8:99::53/);
+  has(/managed address configuration: set/); has(/other configuration: set/); has(/router lifetime \(s\): 1800/); has(/\(default router preference\): high/); has(/autonomous address.configuration flag ?\(a\): not set/); has(/autonomous address.configuration flag ?\(a\): set/); has(/valid lifetime: 2592000/); has(/preferred lifetime: 604800/); has(/recursive dns servers?: 2001:db8:99::53/);
   has(/solicited: set/); has(/override: set/); has(/message type: solicit \(1\)/); has(/message type: information-request \(11\)/); has(/identity association[\s\S]*?2001:db8:10::1005/); has(/duid type: link-layer address \(3\)/); has(/33:33:ff:00:00:0a/);
 });

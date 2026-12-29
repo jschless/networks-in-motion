@@ -60,6 +60,6 @@ test('packets', { skip: T.missing }, () => {
   has(/leap indicator: unknown \(clock unsynchronized\) \(3\)/); has(/reference id: 192\.0\.2\.123/); has(/transmit timestamp: mar  3, 2026 10:00:10\.040000000 utc/); has(/origin timestamp: mar  3, 2026 10:00:10\.040000000 utc/); has(/key id: 00000001/);
   has(/facility: local7.*\(23\)/); has(/level: err.*\(3\)/); has(/level: notice.*\(5\)/);
   has(/community: watch-ro/); has(/data: snmpv2-trap/); has(/data: informrequest/); has(/data: get-request/); has(/1\.3\.6\.1\.6\.3\.1\.1\.5\.3/); has(/1\.3\.6\.1\.2\.1\.31\.1\.1\.1\.10\.2/); has(/counter64/); has(/counter32/);
-  has(/template \(id = 256, count = 12\)/); has(/srcaddr: 10\.0\.3\.66/); has(/octets: 6750000000/); has(/outputint: 2/); has(/duration: 60\.000000000 seconds/); has(/www\.example\.com/);
+  has(/template \(id = 256, count = 12\)/); has(/srcaddr: 10\.0\.3\.66/); has(/octets: 6750000000/); has(/outputint: 2/); has(/duration: (60\.0+ seconds|1 minute)/); has(/www\.example\.com/);
   assert.ok(!/no template found/.test(text));
 });
