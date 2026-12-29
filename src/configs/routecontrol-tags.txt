@@ -1,0 +1,56 @@
+title: Two borders, tags in both directions
+intro: This is border B1 in the first figure. B2 gets the same lines, and that is the point: one border without them opens the loop again. IOS XE runs EIGRP on the far side. Junos and EOS don’t have EIGRP, so they run RIP there. The number 90 marks routes from the EIGRP or RIP side, and 110 marks routes from OSPF. Both are our own choice.
+== ios
+route-map EIGRP-TO-OSPF deny 10
+ match tag 110 ## This route came from OSPF. Sending it back is the first half of a loop.
+route-map EIGRP-TO-OSPF permit 20 ## Everything else may cross. Without this entry, the invisible deny at the end stops all of it.
+ set tag 90 ## Written into the external LSA, where the other border can read it.
+route-map OSPF-TO-EIGRP deny 10
+ match tag 90 ## The other half: a route that came from EIGRP doesn’t go back.
+route-map OSPF-TO-EIGRP permit 20
+ set tag 110 ## EIGRP carries this in the external part of its route.
+router ospf 1
+ redistribute eigrp 100 subnets route-map EIGRP-TO-OSPF ## Without subnets, older versions skip anything that isn’t a classful network.
+ distance ospf external 180 ## Above external EIGRP, 170. It keeps this border from preferring the copy that crossed the other one. Local to this router.
+router eigrp 100
+ redistribute ospf 1 metric 10000 1000 255 1 1500 route-map OSPF-TO-EIGRP ## Bandwidth, delay, reliability, load, MTU. EIGRP has no default for routes from OSPF: without a metric, nothing crosses. Choose values worse than any real path.
+note: Distance 180 covers every external OSPF route. If OSPF brings in external routes of its own, their EIGRP copies at 170 now win on the borders. Then leave the distance alone and refuse the tag on the way in: a route map that denies tag 90, applied with distribute-list route-map NAME in under router ospf. It works on this router’s table only, and the LSA still floods.
+note: redistribute ospf also takes the subnets of B1’s own OSPF interfaces.
+verify: show ip route 10.2.50.0 ## On a border, a route from the EIGRP side should say “Known via eigrp 100”, and show the tag if it has one.
+verify: show ip ospf database external 10.2.50.0 ## The advertising router and the external route tag, 90.
+verify: show ip eigrp topology 10.2.50.0/24 ## Look at the originating router and the external protocol. If a border originated it from OSPF, it came back.
+verify: show route-map ## Entries, in order. Read it as the router does.
+== junos
+set policy-options policy-statement RIP-TO-OSPF term OWN from protocol rip ##! Only routes that RIP put in the table.
+set policy-options policy-statement RIP-TO-OSPF term OWN from route-filter 10.2.0.0/16 upto /24 ## The far side’s own block. “upto /24” is what “le 24” is in a prefix list. An OSPF subnet that comes back through RIP isn’t in it.
+set policy-options policy-statement RIP-TO-OSPF term OWN then tag 90 ## Written into the external LSA.
+set policy-options policy-statement RIP-TO-OSPF term OWN then accept ## Without accept, the default for OSPF export applies, and that rejects.
+set policy-options policy-statement OSPF-TO-RIP term BACK from tag 90 ## Came from RIP through the other border.
+set policy-options policy-statement OSPF-TO-RIP term BACK then reject ## Doesn’t go back.
+set policy-options policy-statement OSPF-TO-RIP term OWN from protocol ospf ## B1’s own OSPF interfaces aren’t included. They are direct routes and need a term of their own.
+set policy-options policy-statement OSPF-TO-RIP term OWN then accept ## Everything else that OSPF knows.
+set protocols ospf export RIP-TO-OSPF ## There is no redistribute command. A policy on the way out of the table does the job.
+set protocols rip group FAR-SIDE export OSPF-TO-RIP ##! Junos RIP sends nothing without an export policy, not even routes learned from RIP.
+set protocols rip group FAR-SIDE neighbor ge-0/0/2.0 ##! The interface toward R2.
+note: The default preferences turn the problem around. External OSPF has 150 and RIP has 100, so a border keeps the RIP route for X without any help. But a route that is external in OSPF loses to its own copy that came around through RIP. Check both directions whenever you change a preference.
+verify: show route 10.2.50.0/24 ## All candidates in one list, with their preference. The asterisk marks the active one, and only that one is exported.
+verify: show ospf database external detail ## The advertising router and the tag.
+verify: show route advertising-protocol rip 10.2.1.11 ## What leaves through policy. The address is B1’s own on that interface.
+== eos
+ip prefix-list RIP-NETS seq 10 permit 10.2.0.0/16 le 24 ## The far side’s own block, down to /24.
+route-map RIP-TO-OSPF permit 10
+   match ip address prefix-list RIP-NETS ## An OSPF subnet that comes back through RIP isn’t in the list, so the invisible deny stops it.
+   set tag 90 ## Written into the external LSA.
+route-map OSPF-TO-RIP deny 10
+   match tag 90 ## Came from RIP through the other border.
+route-map OSPF-TO-RIP permit 20 ## Everything else may cross.
+router ospf 1
+   redistribute rip route-map RIP-TO-OSPF ## No subnets keyword. EOS always includes them.
+   distance ospf external 130 ##! Above RIP, 120. Otherwise this border would prefer the copy from the other one.
+router rip ##! Off by default, like every protocol.
+   network 10.2.0.0/16 ##! The interfaces that run RIP.
+   redistribute ospf route-map OSPF-TO-RIP ##! The way back, with the tag check.
+   no shutdown ##! The process starts shut down.
+note: The distance has the same side effect as on IOS: it also applies to routes that are external in OSPF for other reasons.
+verify: show ip route 10.2.50.0/24 ## On a border, expect a RIP route.
+verify: show ip ospf database external ## The advertising router and the tag.

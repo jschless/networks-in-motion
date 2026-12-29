@@ -1,0 +1,60 @@
+title: Send one LAN through the second provider
+intro: This is R1 in the last figure. Packets from 10.1.1.0/24 go to provider 2 at 198.51.100.1, except when they are meant for the inside. A check takes the policy out of service when that next hop dies.
+== ios
+ip sla 1 ## A probe that runs on R1.
+ icmp-echo 198.51.100.1 source-interface GigabitEthernet0/2 ## Provider 2’s router. This proves that the next hop answers, and nothing beyond it.
+  threshold 1000 ## In milliseconds. Set it before the timeout, because it may not be larger.
+  timeout 1000 ## No answer after 1000 ms counts as a failure.
+  frequency 5 ## Seconds between probes. The default is 60.
+ip sla schedule 1 life forever start-time now ## Without this line the probe never runs.
+track 1 ip sla 1 reachability ## Turns the result into up or down.
+ip access-list extended TO-INSIDE
+ permit ip any 10.0.0.0 0.255.255.255 ## Here permit means “this entry applies”. It doesn’t let anything through.
+ip access-list extended LAN-A
+ permit ip 10.1.1.0 0.0.0.255 any ## The packets that the policy is about.
+route-map FROM-A deny 10
+ match ip address TO-INSIDE ## In a policy, deny doesn’t drop. It means: use the routing table for these.
+route-map FROM-A permit 20
+ match ip address LAN-A ## Whatever entry 10 didn’t take.
+ set ip next-hop verify-availability 198.51.100.1 10 track 1 ##! 10 is the order, if you list several next hops. While track 1 is down, this line is skipped.
+interface GigabitEthernet0/0
+ ip policy route-map FROM-A ## On the interface where the packets arrive. Packets that R1 sends itself need ip local policy route-map instead.
+note: A packet that matches no entry follows the routing table. The invisible deny at the end drops routes in redistribution, but it doesn’t drop packets here.
+verify: show route-map FROM-A ## The state of the track in brackets, and how many packets were policy routed.
+verify: show ip policy ## Which interface has which policy. The routing table shows nothing about it.
+verify: show track 1 ## Up or down, and since when.
+== junos
+set firewall family inet filter FROM-A term INSIDE from destination-address 10.0.0.0/8 ## Packets for the inside.
+set firewall family inet filter FROM-A term INSIDE then accept ## Accept means the normal routing table.
+set firewall family inet filter FROM-A term LAN-A from source-address 10.1.1.0/24 ## The packets that the policy is about.
+set firewall family inet filter FROM-A term LAN-A then routing-instance PROVIDER2 ## Looks these packets up in another table. Junos calls this filter-based forwarding.
+set firewall family inet filter FROM-A term REST then accept ## Needed. A firewall filter ends in an invisible discard, so without this line, everything else is dropped.
+set interfaces ge-0/0/0 unit 0 family inet filter input FROM-A ## On the interface where the packets arrive.
+set routing-instances PROVIDER2 instance-type forwarding ## A second table and nothing else. Some switches need type virtual-router here.
+set routing-instances PROVIDER2 routing-options static route 0.0.0.0/0 qualified-next-hop 198.51.100.1 preference 5 ## The policy’s next hop is an ordinary static route in that table.
+set routing-instances PROVIDER2 routing-options static route 0.0.0.0/0 qualified-next-hop 198.51.100.1 bfd-liveness-detection minimum-interval 300 ##! The check. Provider 2 has to run BFD too. This next hop is usable only while the session is up.
+set routing-instances PROVIDER2 routing-options static route 0.0.0.0/0 qualified-next-hop 192.0.2.1 preference 10 ## The way out when provider 2 is gone. Without a second route, this table has no answer, and the packets don’t go back to the main one.
+set routing-options rib-groups SHARE import-rib inet.0 ## The main table comes first.
+set routing-options rib-groups SHARE import-rib PROVIDER2.inet.0 ## The second table gets a copy.
+set routing-options interface-routes rib-group inet SHARE ## Copies the connected subnets into the second table. Without them, it can’t resolve 198.51.100.1.
+verify: show route table PROVIDER2.inet.0 ## The default route in the second table, and the two provider subnets.
+verify: show bfd session ## Up toward 198.51.100.1.
+== eos
+ip access-list TO-INSIDE
+   permit ip any 10.0.0.0/8 ## Packets for the inside.
+ip access-list LAN-A
+   permit ip 10.1.1.0/24 any ## The packets that the policy is about.
+class-map type pbr match-any INSIDE ## A class for policy-based routing.
+   match ip access-group TO-INSIDE ## Picks packets by access list.
+class-map type pbr match-any FROM-LAN-A ## The second class.
+   match ip access-group LAN-A ## Source 10.1.1.0/24.
+policy-map type pbr FROM-A ## Classes are read in order.
+   class INSIDE ## First, so that inside traffic never reaches the next class.
+      set nexthop 10.1.4.4 ## Says what the routing table would say for the inside: R4.
+   class FROM-LAN-A ## Everything else from this LAN.
+      set nexthop 198.51.100.1 ## Provider 2.
+interface Ethernet1
+   no switchport ## A routed port.
+   service-policy type pbr input FROM-A ## On the interface where the packets arrive.
+note: EOS uses its own class and policy maps here, not a route map. We found no documented probe that turns a PBR next hop on and off, and no clear statement of what happens when the only next hop is gone. Test that on your platform before you depend on it.
+verify: show policy-map type pbr ## Each class, its next hop, and which action is active.
