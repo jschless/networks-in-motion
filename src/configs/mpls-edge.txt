@@ -1,0 +1,34 @@
+title: What the edge adds
+intro: This is PE1. It has the core lines too. BGP puts customers behind the PE loopbacks, and two options change what the first figure shows.
+== ios
+mpls ldp explicit-null ## Asks the neighbor to keep a label header on the last hop. The default is implicit null.
+no mpls ip propagate-ttl forwarded ## Hides the core from customers’ traceroutes. Your own traceroutes from the PE still show it. Use it on every router in the core, PE or P.
+router bgp 65000
+ neighbor 10.255.0.4 remote-as 65000 ## PE2, by its loopback.
+ neighbor 10.255.0.4 update-source Loopback0 ## The session runs between loopbacks, so it survives a change of path.
+ address-family ipv4
+  neighbor 10.255.0.4 activate ## Exchanges customer routes with PE2.
+  neighbor 10.255.0.4 next-hop-self ## Makes the next hop a loopback, which has a label path. A customer link’s address has none.
+verify: show ip cef 198.51.100.0 ## Should end with a next hop and “label”. If the label is missing, customer packets enter the core as plain IP.
+verify: traceroute mpls ipv4 10.255.0.4/32 ## Tests the label path itself, router by router. An ordinary ping would pass without labels.
+== junos
+set protocols ldp explicit-null ## The default is implicit null, label 3.
+set protocols mpls no-propagate-ttl ##! Juniper wants it on every router in the core, not only on the PEs.
+set routing-options autonomous-system 65000 ## This router’s AS.
+set policy-options policy-statement NHS then next-hop self ## Makes the next hop a loopback, which has a label path.
+set protocols bgp group CORE type internal ## PEs in the same AS.
+set protocols bgp group CORE local-address 10.255.0.1 ## The session runs between loopbacks.
+set protocols bgp group CORE export NHS ## Applies the policy to what PE1 sends.
+set protocols bgp group CORE neighbor 10.255.0.4 ## PE2.
+verify: show route 198.51.100.0/24 detail ## Look for a Push action in the label operation.
+verify: ping mpls ldp 10.255.0.4/32 ## Tests the label path. An ordinary ping would pass without labels.
+== eos
+mpls ldp ## LDP has its own section.
+   label local-termination explicit-null ##! The default is implicit null.
+mpls icmp ttl-exceeded tunneling ##! For the core routers: send traceroute answers on along the label path, because the core has no route back.
+router bgp 65000
+   neighbor 10.255.0.4 remote-as 65000 ## PE2, by its loopback.
+   neighbor 10.255.0.4 update-source Loopback0 ## The session runs between loopbacks.
+   neighbor 10.255.0.4 next-hop-self ## Makes the next hop a loopback, which has a label path.
+verify: show mpls tunnel fib ## The label path to PE2’s loopback.
+verify: ping mpls ldp ip 10.255.0.4/32 ## Tests the label path. An ordinary ping would pass without labels.

@@ -1,0 +1,61 @@
+title: LDP on a core router, in step with OSPF
+intro: This is P1 from the second figure, with its link to P2. The other core links get the same interface lines. There is no BGP here, and that is the point.
+== ios
+mpls ldp router-id Loopback0 force ## Uses the loopback for the LDP ID and the TCP session. “force” applies it now, not at the next restart of LDP.
+mpls ldp label ## Limits which prefixes get a label.
+ allocate global host-routes ## Only /32 routes. The default is a label for every OSPF route, so without this each link subnet costs a label too.
+interface Loopback0
+ ip address 10.255.0.2 255.255.255.255 ## Must be in OSPF. If the neighbor has no route to it, the Hellos work and the session doesn’t.
+interface GigabitEthernet0/1
+ mtu 9000 ## Room for labels. Change both ends together, because OSPF compares the MTU.
+ ip address 10.0.23.2 255.255.255.0 ## The link to P2.
+ ip ospf network point-to-point ## No DR on a link with two routers. It also fits synchronization, which works per link.
+ mpls ip ## Turns on LDP Hellos and label switching here. Forget it on one end and you have the second figure’s fault.
+router ospf 1
+ router-id 10.255.0.2 ## The same address as for LDP, to keep things simple.
+ network 10.0.0.0 0.255.255.255 area 0 ## Covers the links and the loopback.
+ mpls ldp sync ## Holds traffic off a link until LDP is ready, on every OSPF interface of this process. Off by default.
+note: IOS can go further than the maximum cost. If it can already reach the peer another way, it holds back the OSPF adjacency on the new link until LDP is ready, by default for as long as it takes.
+verify: show mpls ldp igp sync ## Expect “sync achieved” on each core link.
+verify: show mpls ldp discovery ## Every core interface should say xmit/recv. With xmit alone, the neighbor sends no Hellos.
+verify: show mpls ldp neighbor ## The state should be Oper. The TCP connection line shows which end opened it.
+verify: show mpls forwarding-table ## “No Label” beside a PE’s loopback is a broken path.
+== junos
+set interfaces lo0 unit 0 family inet address 10.255.0.2/32 ## Used for the LDP ID and, by default, for the TCP session.
+set routing-options router-id 10.255.0.2 ## Set it by hand, so that it can’t change.
+set interfaces ge-0/0/1 mtu 9014 ## Junos counts the 14-byte Ethernet header, so this equals 9000 on the other two.
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.23.2/24 ## The link to P2.
+set interfaces ge-0/0/1 unit 0 family mpls ## Lets the interface accept labeled packets. Without it they are dropped, although LDP may be up.
+set protocols mpls interface ge-0/0/1.0 ## Turns on MPLS for the interface in the routing process.
+set protocols ldp interface ge-0/0/1.0 ## Sends Hellos on this link.
+set protocols ospf area 0.0.0.0 interface lo0.0 passive ## Announces the loopback.
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p ## Synchronization needs a point-to-point interface.
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 ldp-synchronization ## Set per interface here. By default, the maximum cost stays until LDP is up.
+note: Junos gives out a label for its own loopback only, so there is nothing to filter. It places LDP routes in table inet.3, where BGP looks for next hops. A plain ping to a loopback uses inet.0 and travels without a label.
+verify: show ldp session ## The state should be Operational.
+verify: show ldp database ## Labels received and sent, by neighbor. Label 3 is implicit null.
+verify: show route table inet.3 ## The loopbacks that BGP can reach by label.
+== eos
+mpls ip ##! Turns on MPLS forwarding for the whole switch. It is off by default.
+mpls ldp ## LDP has its own section.
+   router-id interface Loopback0 ## The LDP ID.
+   transport-address interface Loopback0 ##! The address for the TCP session.
+   interface disabled default ## Without this, LDP runs on every routed interface.
+   no shutdown ##! LDP stays off until you add this.
+interface Loopback0
+   ip address 10.255.0.2/32 ## Must be in OSPF, as on the other two.
+   mpls ldp interface ## Includes the loopback, now that the default is off.
+interface Ethernet1
+   mtu 9000 ## Room for labels, the same on both ends.
+   no switchport ## A routed port.
+   ip address 10.0.23.2/24 ## The link to P2.
+   ip ospf network point-to-point ## No DR on this link.
+   mpls ip ## Label switching on this interface.
+   mpls ldp interface ## LDP Hellos on this interface.
+router ospf 1
+   router-id 10.255.0.2 ## The same address as for LDP.
+   network 10.0.0.0/8 area 0.0.0.0 ## Covers the links and the loopback.
+   mpls ldp sync default ##! Synchronization on every OSPF interface.
+verify: show mpls ldp neighbor ## One session for each core neighbor.
+verify: show mpls ldp bindings ## The labels each neighbor sent.
+verify: show mpls lfib route ## What happens to each incoming label.
