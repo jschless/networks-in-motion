@@ -1,0 +1,99 @@
+title: Control plane protection
+intro: R1 has an OSPF neighbor on 10.0.12.0/24, a BGP neighbor at 10.0.12.2 and administrators in 10.0.9.0/24. The rates are examples, not recommendations. Measure your own first.
+== ios
+ip access-list extended COPP-ROUTING
+ 10 permit ospf 10.0.12.0 0.0.0.255 any ## Hellos go to 224.0.0.5, but database exchange goes to R1’s own address. So the destination is any.
+ 20 permit tcp host 10.0.12.2 any eq bgp ## BGP, if the neighbor opened the connection.
+ 30 permit tcp host 10.0.12.2 eq bgp any ## BGP, if R1 opened it. Leave this out, and BGP works only until the roles change.
+ip access-list extended MGMT-OTHERS
+ 10 deny tcp 10.0.9.0 0.0.0.255 any range 22 telnet ## Deny means “not in this class”. Administrators skip it and go on to the next class.
+ 20 deny tcp 10.0.250.0 0.0.0.255 any range 22 telnet ## The same for the out-of-band network.
+ 30 permit tcp any any range 22 telnet ## Permit means “in this class”, and this class drops. Ports 22 and 23 are SSH and Telnet.
+ip access-list extended COPP-MGMT
+ 10 permit tcp 10.0.9.0 0.0.0.255 any eq 22 ## SSH from administrators.
+ 20 permit udp 10.0.9.0 0.0.0.255 any eq snmp ## Polling.
+ 30 permit udp 10.0.9.0 0.0.0.255 eq ntp any ## Answers from the time servers. R1 is the client, so match the source port.
+ip access-list extended COPP-ICMP
+ 10 permit icmp any any ## Pings, and errors that R1’s own connections need. They get a rate, not a ban.
+class-map match-all COPP-ROUTING
+ match access-group name COPP-ROUTING ## The class takes what the list permits.
+class-map match-all MGMT-OTHERS
+ match access-group name MGMT-OTHERS ## SSH and Telnet from the wrong places.
+class-map match-all COPP-MGMT
+ match access-group name COPP-MGMT ## Management from the right places.
+class-map match-all COPP-ICMP
+ match access-group name COPP-ICMP ## Everything ICMP.
+class-map match-all COPP-ARP
+ match protocol arp ## ARP isn’t IP, so no IP list matches it. Without this class, it lands in class-default.
+policy-map COPP ## Classes are tried from top to bottom, and the first match wins.
+ class COPP-ROUTING
+  police rate 200 pps burst 50 packets conform-action transmit exceed-action transmit ## Both actions are transmit, so this only counts. Many people leave it that way for routing.
+ class MGMT-OTHERS
+  drop ## The one class that is safe to drop from the first day.
+ class COPP-MGMT
+  police rate 50 pps burst 25 packets conform-action transmit exceed-action transmit ## Counts for now.
+ class COPP-ICMP
+  police rate 100 pps burst 50 packets conform-action transmit exceed-action transmit ## Counts for now. Change exceed-action to drop first here.
+ class COPP-ARP
+  police rate 100 pps burst 50 packets conform-action transmit exceed-action transmit ## If this drops, neighbors disappear one by one.
+ class class-default
+  police rate 100 pps burst 50 packets conform-action transmit exceed-action transmit ## Whatever you forgot ends here. While it only counts, forgetting costs nothing.
+control-plane ## Traffic to the CPU as a whole, from every interface.
+ service-policy input COPP ## Takes effect at once.
+note: Catalyst 9000 switches come with a policy called system-cpp-policy. You can’t add classes to it. You change the rate of the classes that it has.
+note: The police rate can also be given in bits per second. For a CPU, packets matter more than bits.
+verify: show policy-map control-plane input ## Conformed and exceeded packets for each class. Look at class-default for protocols you forgot, and wait for a busy day before you drop.
+verify: show platform hardware qfp active statistics drop ## On routers with a QFP, such as the ASR 1000 and Catalyst 8000, CoPP drops show up here too.
+== junos
+set policy-options prefix-list ADMINS 10.0.9.0/24 ## The administrators.
+set policy-options prefix-list ADMINS 10.0.250.0/24 ## The out-of-band network.
+set policy-options prefix-list BGP-PEERS apply-path "protocols bgp group <*> neighbor <*>" ## Fills itself from the BGP configuration, so that a new neighbor isn’t forgotten here.
+set firewall policer SMALL if-exceeding bandwidth-limit 1m ## In bits per second. Some MX platforms also have if-exceeding-pps.
+set firewall policer SMALL if-exceeding burst-size-limit 15k ## In bytes.
+set firewall policer SMALL then discard ## What is over the limit is dropped.
+set firewall family inet filter PROTECT-RE term OSPF from protocol ospf ## Protocol 89.
+set firewall family inet filter PROTECT-RE term OSPF then accept ## No policer on routing.
+set firewall family inet filter PROTECT-RE term BGP from source-prefix-list BGP-PEERS ## Configured neighbors only.
+set firewall family inet filter PROTECT-RE term BGP from protocol tcp ## Always state the protocol with a port.
+set firewall family inet filter PROTECT-RE term BGP from port bgp ## Port matches the source or the destination, so it doesn’t matter who opened the connection.
+set firewall family inet filter PROTECT-RE term BGP then accept ## Accepts and stops.
+set firewall family inet filter PROTECT-RE term SSH from source-prefix-list ADMINS ## This is the access list for SSH that Junos otherwise doesn’t have.
+set firewall family inet filter PROTECT-RE term SSH from protocol tcp ## SSH runs on TCP.
+set firewall family inet filter PROTECT-RE term SSH from destination-port ssh ## Port 22.
+set firewall family inet filter PROTECT-RE term SSH then accept ## Accepts and stops.
+set firewall family inet filter PROTECT-RE term UDP from source-prefix-list ADMINS ## Servers in the administrators’ network.
+set firewall family inet filter PROTECT-RE term UDP from protocol udp ## NTP and SNMP.
+set firewall family inet filter PROTECT-RE term UDP from port ntp ## Answers from the time servers.
+set firewall family inet filter PROTECT-RE term UDP from port snmp ## Polling. A second port is an alternative.
+set firewall family inet filter PROTECT-RE term UDP then accept ## Accepts and stops.
+set firewall family inet filter PROTECT-RE term ICMP from protocol icmp ## Pings and errors.
+set firewall family inet filter PROTECT-RE term ICMP then policer SMALL ## Limits them,
+set firewall family inet filter PROTECT-RE term ICMP then accept ## and accepts the rest.
+set firewall family inet filter PROTECT-RE term REST then count OTHER ## What didn’t match any term.
+set firewall family inet filter PROTECT-RE term REST then syslog ## Tells you what it was. Without this, the drop is silent.
+set firewall family inet filter PROTECT-RE term REST then accept ## Counting first. When OTHER holds nothing that you need, replace this with discard, or delete the whole term: a filter ends with a hidden discard.
+set interfaces lo0 unit 0 family inet filter input PROTECT-RE ## Traffic to the Routing Engine passes this filter, whichever interface it came in through.
+note: Always use commit confirmed 5 here. The hidden discard at the end is what takes a network down when a protocol has no term.
+note: The filter covers IPv4 only. IPv6 needs its own under family inet6, and that one must accept neighbor discovery.
+note: On Junos, the filter also covers traffic from fxp0. On Junos OS Evolved it doesn’t, and the management port needs a filter of its own.
+note: Many platforms also police by protocol without any configuration. Look for “DDoS protection” in the documentation of yours.
+verify: show firewall filter PROTECT-RE ## The counter OTHER, and the packets that the policer dropped.
+verify: show ddos-protection protocols violations ## Protocols that went over the built-in limits, on platforms that have them.
+== eos
+ip access-list CPU-IN
+   counters per-entry ## Counts matches on each line.
+   10 permit ospf 10.0.12.0/24 any ## Multicast Hellos and unicast database exchange.
+   20 permit tcp host 10.0.12.2 any eq bgp ## BGP, if the neighbor opened the connection.
+   30 permit tcp host 10.0.12.2 eq bgp any ## BGP, if R1 opened it.
+   40 permit tcp 10.0.9.0/24 any eq ssh ## SSH from administrators only.
+   50 permit udp 10.0.9.0/24 any eq snmp ## Polling.
+   60 permit udp 10.0.9.0/24 eq ntp any ## Answers from the time servers.
+   70 permit icmp any any ## The built-in policy limits the rate.
+   80 deny ip any any log ## The implicit deny does the same without telling you.
+system control-plane ##! Releases before 4.23 call this “control-plane”.
+   ip access-group CPU-IN in ##! Replaces the built-in list for the default VRF. Each other VRF needs a line with its name.
+note: EOS always has a list on the control plane. It is called default-control-plane-acl, can’t be edited, and permits SSH from anywhere. Copy it and change the copy. A short list like this one leaves out protocols such as BFD, VRRP, PIM and MLAG.
+note: EOS also has a policing policy, copp-system-policy. It is always on and can’t be removed. Its classes are built in, and you can change their rates. Which classes exist depends on the hardware.
+verify: show ip access-lists default-control-plane-acl ## What EOS permits when you configure nothing.
+verify: show ip access-lists CPU-IN ## Matches on each line. Check that the list is active on the control plane.
+verify: show policy-map copp-system-policy ## The built-in classes with their rates and drops, on hardware platforms.

@@ -1,0 +1,38 @@
+title: A role that lives on the device
+intro: The user noc may look at everything that helps with a fault and clear interface counters, and nothing else. Use this where there is no TACACS+ server, or as the role that a server hands out.
+== ios
+enable secret 0 Example-Enable-Phrase ## Needed to enter the root view, where views are made. Do that with enable view.
+aaa new-model ## Views don’t work without it.
+aaa authentication login default local ## Local users only, in this example.
+aaa authorization exec default local ## Without this, the view in the username line isn’t applied at login.
+parser view NOC ## Names the view. You must be in the root view to type this.
+ secret Example-Noc-View-Phrase ##! The view needs a secret before it takes any commands.
+ commands exec include all show ##! Everything that starts with show. A view hides what it doesn’t include.
+ commands exec include ping ##! Adds one command.
+ commands exec include traceroute ##! Adds another.
+ commands exec include clear counters ##! The only thing this role can change.
+username noc view NOC secret Example-Noc-Password-3 ##! Puts the user into the view at login.
+note: Privilege levels are the older tool. privilege exec level 7 clear counters moves a command to level 7, and every level includes all the lower ones. Two roles that overlap don’t fit into that ladder, but they fit into two views.
+note: include all show includes show running-config, with every hash and weakly hidden key in it. List single show commands if that matters.
+verify: show parser view ## The view you are in now. Log in as noc to check.
+verify: show privilege ## Your level now. This is the first thing to ask when a command is missing.
+== junos
+set system login class NOC permissions view ## Show commands, but no configuration.
+set system login class NOC permissions network ## Ping, traceroute, ssh and telnet.
+set system login class NOC allow-commands "clear interfaces statistics.*" ## One more command, as a regular expression. It wins over a missing permission.
+set system login class NOC idle-timeout 15 ## Logs out after 15 idle minutes.
+set system login user noc class NOC ## The user and its class. A TACACS+ server can choose this user as a template with local-user-name=noc.
+set system login user noc authentication encrypted-password "$6$Example$NotARealHashReplaceThisOne" ## A placeholder. On the device, authentication plain-text-password asks for a password and makes the hash.
+note: Permission flags name whole areas, such as view, clear, network and configure. The patterns fine-tune them. If the same command matches an allow and a deny pattern, allow wins.
+verify: show cli authorization ## Run it as noc. It lists the flags and patterns in force.
+== eos
+role NOC ## A list of rules, read from the top. The first match decides, and no match means no.
+   10 permit mode exec command show .* ##! Every show command, as a regular expression.
+   20 permit mode exec command (ping|traceroute).* ##! Tests.
+   30 permit mode exec command clear counters.* ##! The only thing this role can change.
+username noc privilege 15 role NOC secret Example-Noc-Password-3 ##! Level 15 only lets the user type enable. The role still decides on each command.
+aaa authorization commands all default local ## The line that people forget. Without it, EOS doesn’t apply the role to any command.
+note: The built-in roles are network-admin, which allows everything, and network-operator, which allows exec commands and no configuration. A user without a role gets network-operator.
+note: The bash command leaves the EOS command line behind, and with it the roles and the command records. A role that isn’t meant to have it must not permit it.
+verify: show users roles ## The role of each session. Check that noc really has NOC.
+verify: show role NOC ## The rules, in the order in which they are read.

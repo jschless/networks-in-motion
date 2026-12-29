@@ -1,0 +1,112 @@
+<!--{"plane": "ctl", "title": "AAA and TACACS+", "short": "AAA and TACACS+", "blurb": "Who may log in to a device, what they may do there, and the record of what they did. And how to change all that without locking yourself out.", "lead": "A login to a device raises three questions: who are you, what may you do, and what did you do? One server answers them for the whole network, until the day it can’t.", "leaves": "The figures show the plain ASCII login, where the server asks for the password. PAP and CHAP are shorter. The TCP handshake, the acknowledgments and the closing aren’t drawn, and session IDs are fixed so that packets can be compared. R1’s TCP retransmissions are shorter and more regular here than in real life, and answers take longer. R1 asks a dead server again for each question and doesn’t remember that it was down. In the first figure, a server that finds a wrong key replies with an error, as RFC 8907 says. Some servers just close the connection. TACACS+ over TLS isn’t shown. The enable password has a method list of its own, which the figures skip. Method lists behave here as on IOS XE. Junos differs, as the text explains. Device output imitates IOS and hasn’t been compared with a device.", "scripts": ["auth", "aaa", "aaa-packets", "figs/aaa-login", "figs/aaa-list"]}-->
+<section id="aaa-three" data-nav="Three questions"><h2>Three questions, asked separately</h2>
+<p>AAA stands for authentication, authorization and accounting: who are you, what may you do, and what did you do. With local accounts, every device answers alone. When somebody leaves, you have to visit all of them. With a server, you change one entry. TACACS+ is the protocol built for this job.</p>
+<figure aria-labelledby="aaa-login-t">
+  <div class="fighead" id="aaa-login-set"><h3 id="aaa-login-t">Log in and run two commands <small>Figure [[fig:aaa-login]]. Ana is allowed to look at R1, not to change it. Pick what goes wrong, and open any message. “As sent” shows what somebody on the path sees.</small></h3>
+<fieldset><legend>Protocol</legend><div class="seg-ctl">
+<label><input type="radio" name="aaa-login-proto" id="aaa-login-proto0" value="tac" checked><span>TACACS+</span></label>
+<label><input type="radio" name="aaa-login-proto" id="aaa-login-proto1" value="one"><span>TACACS+, one connection</span></label>
+<label><input type="radio" name="aaa-login-proto" id="aaa-login-proto2" value="radius"><span>RADIUS</span></label>
+</div></fieldset><fieldset><legend>What happens</legend><div class="seg-ctl">
+<label><input type="radio" name="aaa-login-fault" id="aaa-login-fault0" value="deny" checked><span>conf t isn’t allowed</span></label>
+<label><input type="radio" name="aaa-login-fault" id="aaa-login-fault1" value="none"><span>Everything is allowed</span></label>
+<label><input type="radio" name="aaa-login-fault" id="aaa-login-fault2" value="pw"><span>Wrong password</span></label>
+<label><input type="radio" name="aaa-login-fault" id="aaa-login-fault3" value="key"><span>Keys don’t match</span></label>
+<label><input type="radio" name="aaa-login-fault" id="aaa-login-fault4" value="down"><span>T1 is down</span></label>
+</div></fieldset><fieldset><legend>Message bodies</legend><div class="seg-ctl">
+<label><input type="radio" name="aaa-login-view" id="aaa-login-view0" value="clear" checked><span>Read with the key</span></label>
+<label><input type="radio" name="aaa-login-view" id="aaa-login-view1" value="sent"><span>As sent</span></label>
+</div></fieldset></div>
+  <div class="body" id="aaa-login"></div>
+  <figcaption>R1 is 10.0.99.1 and T1 is 10.0.99.10. Ana works from 10.0.50.20. Time runs down the page. The first three lanes show which of the three questions is being asked, and the TCP lane shows the connections. The user, the passwords and the keys are invented. The bytes are the same in both views of a message.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Look at the sessions. The password check is over before anybody asks about a shell. So a user can pass the first question and fail the second, and the two failures look different. A wrong password gives a login failure. A missing permission gives “Authorization failed” after a correct password.</p><p>Per-command authorization is the reason to choose TACACS+. The device sends each command, word by word, before it runs it. Ana has privilege level 15 and still can’t type configure terminal. The price is one round trip per command. When you paste 300 lines, you feel it.</p></div>
+<div><p>Each session normally opens its own TCP connection. With single connection, both sides set a flag and keep one connection for everything. That saves a handshake per command. If the server doesn’t set the flag in its first reply, the device goes back to one connection per session.</p><p>The body isn’t encrypted in the modern sense. It is XORed with a chain of MD5 hashes of the key, the session ID, the version and the sequence number. Nothing protects it against changes on the way, and a captured session lets somebody guess at a weak key at leisure. Use long keys and a management network. RFC 9887 puts TACACS+ inside TLS 1.3 on port 300. Check whether your devices have it yet.</p></div></div>
+<h3 style="margin-top:24px">Side by side</h3>
+<div class="scroll" style="margin-top:18px"><table><thead><tr><th scope="col">For administrators</th><th scope="col">TACACS+ (RFC 8907)</th><th scope="col">RADIUS (RFC 2865)</th></tr></thead><tbody>
+<tr><th scope="row">Transport</th><td>TCP 49. If the connection doesn’t open, the device knows that the server is gone.</td><td>UDP 1812, and 1813 for accounting. Silence is all you get.</td></tr>
+<tr><th scope="row">What is hidden</th><td>The whole body. The 12-byte header is clear.</td><td>Only the password. User name, device and address are readable.</td></tr>
+<tr><th scope="row">The three questions</th><td>Three separate exchanges. Each can go to another server or method.</td><td>Authentication and authorization share one answer. Accounting is separate.</td></tr>
+<tr><th scope="row">Per command</th><td>Yes, both permission and record.</td><td>No. The Accept sets a level, and then the device is on its own.</td></tr>
+<tr><th scope="row">Where it fits</th><td>People who manage devices.</td><td>Endpoints that join the network, with 802.1X. Also logins on devices that speak nothing else.</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p>RADIUS isn’t wrong for logins. It can give a user a privilege level, and for a handful of devices that may be enough. But the server never hears about the commands. If somebody asks who changed the route at 02:14, RADIUS can only say who was logged in.</p></div>
+<div><p>Records need the right time to be worth anything. If R1’s clock is off by an hour, its records don’t line up with anything else. Set up NTP first (figure [[fig:monitoring-ntp]]). Protect the shared key as well. The device holds it in a form it can read back, so whoever can read the configuration may be able to read the key.</p></div></div>
+<div class="check"><h3>Ana logs in, gets the R1# prompt, and every command is refused with “Command authorization failed.” What do you check first?</h3><div>
+<button type="button" data-why="With a wrong key, R1 couldn’t read any answer from the server. Ana wouldn’t have got a prompt with level 15.">The shared key on R1</button>
+<button type="button" data-ok data-why="The login and the shell were allowed, so the network, the key and the password are fine. A refused command means that T1 answered no. The rules for commands are separate from those for the shell.">The command rules for ana on the server</button>
+<button type="button" data-why="A wrong password fails the first question. Nobody would have asked about a command.">Ana’s password</button></div><output></output></div>
+</section>
+<section id="aaa-lists" data-nav="Method lists"><h2>The next method is for silence, not for no</h2>
+<p>A method list says whom the device asks, in order. The common reading is “try the servers, and if that fails, try local.” That reading is wrong, and it is the most common mistake with AAA. The first answer ends the list, whatever it is. The device goes on only if a method gives no answer.</p>
+<figure aria-labelledby="aaa-list-t">
+  <div class="fighead" id="aaa-list-set"><h3 id="aaa-list-t">Walk down the method list <small>Figure [[fig:aaa-list]]. Pick who logs in and what is broken. Click the link to a server to cut or restore it, or a link on the left to change the way in. The inverted row decided.</small></h3>
+<fieldset><legend>Who logs in</legend><div class="seg-ctl">
+<label><input type="radio" name="aaa-list-who" id="aaa-list-who0" value="ana" checked><span>ana, on the servers</span></label>
+<label><input type="radio" name="aaa-list-who" id="aaa-list-who1" value="rescue"><span>rescue, on R1</span></label>
+<label><input type="radio" name="aaa-list-who" id="aaa-list-who2" value="kim"><span>kim, on both</span></label>
+</div></fieldset><fieldset><legend>Servers</legend><div class="seg-ctl">
+<label><input type="radio" name="aaa-list-servers" id="aaa-list-servers0" value="up"><span>Both answer</span></label>
+<label><input type="radio" name="aaa-list-servers" id="aaa-list-servers1" value="one"><span>T1 is down</span></label>
+<label><input type="radio" name="aaa-list-servers" id="aaa-list-servers2" value="down" checked><span>Both are down</span></label>
+<label><input type="radio" name="aaa-list-servers" id="aaa-list-servers3" value="key"><span>R1 has an old key</span></label>
+</div></fieldset><fieldset><legend>Login list, default</legend><div class="seg-ctl">
+<label><input type="radio" name="aaa-list-list" id="aaa-list-list0" value="tacloc" checked><span>group tacacs+ local</span></label>
+<label><input type="radio" name="aaa-list-list" id="aaa-list-list1" value="loctac"><span>local group tacacs+</span></label>
+<label><input type="radio" name="aaa-list-list" id="aaa-list-list2" value="tac"><span>group tacacs+</span></label>
+</div></fieldset><fieldset><legend>Exec authorization</legend><div class="seg-ctl">
+<label><input type="radio" name="aaa-list-author" id="aaa-list-author0" value="off"><span>None</span></label>
+<label><input type="radio" name="aaa-list-author" id="aaa-list-author1" value="tacloc" checked><span>group tacacs+ local</span></label>
+<label><input type="radio" name="aaa-list-author" id="aaa-list-author2" value="tac"><span>group tacacs+</span></label>
+</div></fieldset><fieldset><legend>Way in</legend><div class="seg-ctl">
+<label><input type="radio" name="aaa-list-line" id="aaa-list-line0" value="vty" checked><span>SSH (VTY)</span></label>
+<label><input type="radio" name="aaa-list-line" id="aaa-list-line1" value="con"><span>Console</span></label>
+<label><input type="radio" name="aaa-list-line" id="aaa-list-line2" value="own"><span>Console, own list: local</span></label>
+</div></fieldset></div>
+  <div class="body" id="aaa-list"></div>
+  <figcaption>A is Ana’s laptop on the network, and C is the same laptop on the console cable. kim has an account on the servers and another on R1 with a different password, and types the one from the servers. The solid bar means that R1 refused the login. A server that doesn’t answer costs 5 seconds, the default. The last line of the table counts all three users with the same settings.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Yes</dt><dd>The list ends. The user is in, or the next question starts.</dd>
+<dt>No</dt><dd>The list ends too. A wrong password or an unknown user on the server is an answer. The local account isn’t tried, even if it exists and would match.</dd>
+<dt>No answer</dt><dd>A timeout, a refused connection, or a reply that can’t be read because the keys differ. The device tries the next server in the group, then the next method.</dd></dl>
+<dl><dt>The list runs out</dt><dd>The answer is no. A list with only group tacacs+ turns a server failure into a lockout.</dd>
+<dt>Local first</dt><dd>On IOS, a user who isn’t in the local database passes on to the next method. It is the one exception. If the name exists and the password is wrong, the list ends.</dd>
+<dt>none as the last method</dt><dd>Anybody gets in when the servers are down. An attacker who can block port 49 can arrange that. Don’t use it for logins.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>Now try rescue with both servers working. The login fails, because T1 and T2 answer: no such user. That surprises people in the middle of a change, when they test the emergency account and conclude that it is broken. To test it over SSH, you have to make the servers unreachable. Or give the console its own list, and test it there.</p><p>Then set exec authorization to group tacacs+ alone, with both servers down. rescue passes the password check and is thrown out one step later. Every list needs a fallback, not only the first one. This is the lockout that survives a careful test of the login list.</p></div>
+<div><p>Slow logins are the early warning. If T1 is dead and T2 works, everybody still gets in, 5 seconds later, for each question. With per-command authorization, every command takes that long. People complain that the router is slow. Look at show tacacs before you look at the CPU.</p><p>Junos has the same words with another meaning. authentication-order [ tacplus password ] tries the local password after a no as well as after silence. List tacplus alone. Junos still tries local passwords if no server answers. On the IOS XE side of a mixed network, the same intent needs local at the end.</p></div></div>
+<div class="check"><h3>The list is “group tacacs+ local”. T1 is up. An engineer was removed from T1 this morning, but R1 still has a local account with that name. Can the engineer log in over SSH?</h3><div>
+<button type="button" data-why="That would be true only if T1 didn’t answer. T1 does answer, and it says no.">Yes, through the local account</button>
+<button type="button" data-ok data-why="T1’s no ends the list. But if both servers go down, the old local account works again. Clean up local accounts too, and keep only the one for emergencies.">No, until T1 stops answering</button>
+<button type="button" data-why="The local method is still in the list. It is used as soon as no server answers.">No, never</button></div><output></output></div>
+<div class="check"><h3>With both servers down, each command on R1 takes 10 seconds and then works. What explains it?</h3><div>
+<button type="button" data-why="Failed logins cost little. A delay of exactly two timeouts for each command points to something that waits.">R1’s CPU is busy with failed logins</button>
+<button type="button" data-ok data-why="Two servers with 5 seconds each. The fallback works, but every command pays for it. Shorten the timeout, or remove a server that is known to be gone.">Command authorization waits for T1 and T2, then falls back</button>
+<button type="button" data-why="R1 may wait for accounting in some setups, but the usual start-stop records don’t hold up the command. Authorization does.">Accounting blocks each command</button></div><output></output></div>
+</section>
+<section id="aaa-safe" data-nav="Stay in"><h2>Change AAA without locking yourself out</h2>
+<p>AAA is one of the few features where one correct line, entered too early, ends your access. aaa new-model takes effect the moment you press Enter. It ignores login and password on the VTY lines and asks for a local user name. If there is no local user, the next SSH login fails. Your current session goes on, which is why you may not notice until you close it.</p>
+<div class="two" style="margin-top:18px"><dl><dt>1. Create the way back</dt><dd>A local user with privilege 15, and an enable secret. Log out and in with it, before anything else.</dd>
+<dt>2. Arrange an exit</dt><dd>Open a second session and leave it alone. Schedule a reload, or use a commit that rolls back by itself, such as commit confirmed on Junos.</dd>
+<dt>3. Turn on aaa new-model</dt><dd>Then add the console list, with local only, and apply it to line con 0.</dd>
+<dt>4. Add the servers</dt><dd>Use test aaa from the device. It proves the route, the source address, the key and one user, and it changes nothing.</dd></dl>
+<dl><dt>5. Authentication</dt><dd>Add the default login list, with local at the end. Log in from a new session as a server user.</dd>
+<dt>6. Authorization for the shell</dt><dd>Test again from a new session. Your own session was let in under the old rules, so it proves nothing.</dd>
+<dt>7. Authorization per command</dt><dd>Last, because a wrong rule here stops you from typing the line that would fix it.</dd>
+<dt>8. Pull the plug</dt><dd>Block the servers and log in with the local account. Then save, and cancel the reload. A fallback that was never tested is a guess.</dd></dl></div>
+<h3 style="margin-top:24px">The account for the bad day</h3>
+<div class="two" style="margin-top:18px"><div><p>The break-glass account is the one local user that works when the servers don’t. Give it a long random password, and a different one on each device or site. Seal it in a password safe that you can reach when the network is down. Change it after each use.</p><p>Alert on it. Nobody should log in with it on a normal day, so a login by rescue is either an outage or a problem. The server can’t tell you, because it wasn’t asked. The device’s own log can (figure [[fig:monitoring-incident]]).</p></div>
+<div><p>Treat the console as a separate door. By default IOS uses the default login list there, but it leaves out exec and command authorization. A list of its own with local keeps that door independent of the servers. The price is that anybody with the cable and one password gets in, so lock the room and the console server.</p><p>If all of that fails, password recovery is what remains. It needs the console, a reboot and usually a visit.</p></div></div>
+<h3 style="margin-top:24px">Levels and roles</h3>
+<div class="two" style="margin-top:18px"><dl><dt>Privilege levels</dt><dd>IOS has levels 0 to 15. New users start at 1, where they can look at some things. 15 is everything. Commands can be moved to levels in between, but each level contains all the levels below it.</dd>
+<dt>Views</dt><dd>A parser view on IOS XE lists the commands that one role may see. Views don’t contain each other, so they can overlap.</dd></dl>
+<dl><dt>Classes and roles</dt><dd>Junos puts users into login classes, with permission flags and patterns. EOS has roles, with rules in order. On EOS the rules apply only once command authorization is on.</dd>
+<dt>Where to keep them</dt><dd>If a server answers for every command, keep the rules there and let the device do as it is told. Keep one simple role on the device for the time without a server.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>One exam trap lives in the numbers. aaa authorization commands 15 checks only commands whose level is 15. show ip route is a level 1 command, so R1 doesn’t ask about it, even if the user is at level 15. If you move a command to level 7, you need a line for level 7. A level you forget isn’t refused. It is allowed.</p></div>
+<div><p>Another one is the enable password. With exec authorization, a user can arrive at level 15 and never type enable. Without it, everybody lands at level 1, including a local user with privilege 15 in the configuration. If your new list works but your prompt ends in &gt;, that is the line you forgot.</p></div></div>
+<div class="check"><h3>Over SSH, you type aaa new-model on a router that has only a VTY password, and then your laptop goes to sleep. What do you find when you reconnect?</h3><div>
+<button type="button" data-why="aaa new-model takes over the lines. The password under the line isn’t used anymore.">The VTY password still works</button>
+<button type="button" data-ok data-why="The lines now ask for a local user, and there is none. The console still lets you in, because this change leaves it alone. Create the user first.">A prompt for a user name that no account can satisfy</button>
+<button type="button" data-why="It takes effect without any list. Local users become the default for every line except the console.">No change until you configure a method list</button></div><output></output></div>
+</section>
+<section id="aaa-config" data-nav="Configure"><h2>Configure it</h2>[[config:aaa-tacacs]]
+[[config:aaa-roles]]</section>
+<section id="aaa-labs" data-nav="Labs"><h2>Now do it on real devices</h2><ul class="labs"><li>[[nl:aaa-ops-troubleshooting]]: stop the TACACS+ server, break the key, and see whether the local account still gets you in.</li><li>[[nl:dot1x-ceos-practice]]: use a TACACS+ server for logins, shell authorization and command records. The same lab has 802.1X for the next chapter.</li><li>[[nl:management-access-control]]: limit who can reach SSH at all, and recover from a lockout you cause on purpose.</li></ul></section>

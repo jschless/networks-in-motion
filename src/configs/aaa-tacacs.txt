@@ -1,0 +1,74 @@
+title: TACACS+ for logins, with a way back in
+intro: R1 asks T1 (10.0.99.10), and T2 (10.0.99.11) if T1 is silent. They decide who may log in and what they may do, and they keep the record. The account rescue is for the day when neither answers. The order of the lines matters on IOS XE. All passwords and keys here are invented.
+== ios
+username rescue privilege 15 secret Example-Sealed-Envelope-7 ## The break-glass account. Create it first, because the next line starts to demand a user name.
+aaa new-model ## Takes effect at once. Every new login except on the console now needs a local user, until a list says otherwise.
+tacacs server T1 ## A name for the server. The older tacacs-server host form does the same in one line.
+ address ipv4 10.0.99.10 ## TCP port 49 unless you change it.
+ key Example-R1-and-T1-only ## The shared key. It must match on the server. Use a different one per device or per site.
+ timeout 3 ## The default is 5 seconds. Every login and every command waits this long for a dead server.
+ single-connection ## Keeps one TCP connection open. Worth having once each command is authorized.
+tacacs server T2 ## The second server.
+ address ipv4 10.0.99.11 ## R1 asks it only if T1 doesn’t answer.
+ key Example-R1-and-T2-only ## Its own key.
+ timeout 3 ## The same as T1.
+aaa group server tacacs+ ADMIN ## A group to use in the lists below.
+ server name T1 ## Asked first.
+ server name T2 ## Asked only if T1 gives no answer.
+ ip tacacs source-interface Loopback0 ## The servers know R1 by this address. Without it, the source changes with the route, and the server refuses a client it doesn’t know.
+aaa authentication login default group ADMIN local ## Applies to every line without a list of its own. local is used only if both servers fail to answer.
+aaa authentication login CONSOLE local ## A second list, for the console. It works even while a server is up and says no.
+aaa authorization exec default group ADMIN local ## Fetches the privilege level. Without local here, rescue passes the password check and is still thrown out.
+aaa authorization commands 1 default group ADMIN if-authenticated ## Checks each level 1 command. If the servers are silent, anyone who is already logged in may go on.
+aaa authorization commands 15 default group ADMIN if-authenticated ## Checks each level 15 command. Each level needs a line of its own, and a forgotten level is not checked.
+aaa accounting exec default start-stop group ADMIN ## Records each login and logout.
+aaa accounting commands 1 default start-stop group ADMIN ## Records each level 1 command.
+aaa accounting commands 15 default start-stop group ADMIN ## Records each level 15 command.
+line con 0 ## The console.
+ login authentication CONSOLE ## Uses the local list. Leave this out and the console uses default, like the VTYs.
+line vty 0 4 ## No list named here, so these lines use default.
+ exec-timeout 10 0 ## Ends an idle session after 10 minutes.
+note: Exec and command authorization don’t apply to the console unless you add aaa authorization console. Think twice before you do. The console is your way back in.
+note: Keep your own session open and test each step from a second one. Before a risky step, reload in 10 gives you a way out if you haven’t saved. Cancel it with reload cancel.
+verify: test aaa group ADMIN ana Example-password new-code ## Asks the servers without a login. It tells you whether the key and the user are right.
+verify: show tacacs ## Failed Connect Attempts that rise mean a routing or port problem. Packets that go out and come back while logins fail point to the key.
+verify: show aaa method-lists all ## The lists that R1 is using, in order.
+== junos
+set system login user rescue class super-user ## The break-glass account.
+set system login user rescue authentication encrypted-password "$6$Example$NotARealHashReplaceThisOne" ## A placeholder. On the device, authentication plain-text-password asks for a password and makes the hash.
+set system login user remote class read-only ## The template for users that exist only on the server. The name remote is special. A login with no template is refused.
+set system login user ENGINEER class super-user ## A second template. The server picks it by sending local-user-name=ENGINEER.
+set system tacplus-server 10.0.99.10 secret "Example-R1-and-T1-only" ## The shared key.
+set system tacplus-server 10.0.99.10 timeout 3 ## Seconds to wait for this server.
+set system tacplus-server 10.0.99.10 single-connection ## Keeps one TCP connection open.
+set system tacplus-server 10.0.99.10 source-address 10.255.0.1 ## The address the server knows R1 by. It must exist on R1.
+set system tacplus-server 10.0.99.11 secret "Example-R1-and-T2-only" ## The second server, tried in the order you list them.
+set system tacplus-server 10.0.99.11 timeout 3 ## The same for T2.
+set system authentication-order tacplus ## Only the servers. Junos still tries local passwords when none of them answers.
+set system accounting events login ## Logins and logouts.
+set system accounting events change-log ## Changes to the configuration.
+set system accounting events interactive-commands ## Every command that a person types.
+set system accounting destination tacplus ## Sends the records to the servers above.
+note: The trap is authentication-order [ tacplus password ]. It looks like the IOS list, but Junos then tries the local password after a no as well. An account that you disabled on the server still works if R1 has it too.
+note: Junos doesn’t ask the server about each command. It fetches the user’s template and any allow and deny patterns once, at login, and applies them itself. The records still go out per command.
+verify: show system users ## Who is logged in now, and from where.
+verify: show cli authorization ## The class and permissions that your own login ended up with.
+verify: show log messages | match login ## Failed logins, and servers that didn’t answer.
+== eos
+username rescue privilege 15 role network-admin secret Example-Sealed-Envelope-7 ##! The break-glass account, with the role that allows everything.
+tacacs-server host 10.0.99.10 single-connection timeout 3 key 0 Example-R1-and-T1-only ## The 0 says that the key is typed in plain text. EOS stores it scrambled, which is not the same as safe.
+tacacs-server host 10.0.99.11 single-connection timeout 3 key 0 Example-R1-and-T2-only ## The second server.
+aaa group server tacacs+ ADMIN ## A group to use in the lists below.
+   server 10.0.99.10 ## Asked first.
+   server 10.0.99.11 ##! Asked only if the first gives no answer.
+ip tacacs source-interface Loopback0 ## The address the servers know this switch by.
+aaa authentication login default group ADMIN local ## There is no aaa new-model on EOS. This line replaces the default, which is local.
+aaa authentication login console local ## The list for the console has a fixed name here.
+aaa authorization exec default group ADMIN local ## Fetches the privilege level and the role.
+aaa authorization commands all default group ADMIN local ## Checks every command. One line covers all levels.
+aaa accounting exec default start-stop group ADMIN ## Records each login and logout.
+aaa accounting commands all default start-stop group ADMIN ## Records every command.
+note: Commands typed on the console aren’t authorized unless you add aaa authorization serial-console. It is the same default as on IOS XE.
+verify: show tacacs ## Counters per server. Look for failed connections and timeouts.
+verify: show aaa methods all ## The lists in use, for login, exec and commands.
+verify: show aaa sessions ## Who is logged in now, and from where.

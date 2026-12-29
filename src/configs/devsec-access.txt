@@ -1,0 +1,88 @@
+title: Management access with SSH only
+intro: Administrators work from 10.0.9.0/24. The out-of-band network is 10.0.250.0/24. The user is ana, and the passwords are invented.
+== ios
+ip domain name example.com ## Older releases need a domain name before they can make a key.
+crypto key generate rsa modulus 3072 label SSH ## Makes the host key. Without one, the SSH server doesn’t start. This runs once and isn’t shown in the configuration.
+ip ssh rsa keypair-name SSH ## Uses exactly this key. Otherwise a key made for another purpose can become the host key.
+ip ssh version 2 ## Refuses version 1. From IOS XE 17.10 on, version 1 is gone anyway.
+ip ssh server algorithm hostkey rsa-sha2-512 rsa-sha2-256 ## Leaves out ssh-rsa, which signs with SHA-1.
+enable algorithm-type scrypt secret Enable-4-nobody ##! Stored as type 9. With algorithm-type sha256 it becomes type 8.
+username ana privilege 15 algorithm-type scrypt secret Change-me-7 ##! A name for each person. A shared account can’t tell you who did it.
+vrf definition Mgmt-intf ## Keeps management routes apart from everything else. Many platforms ship with this VRF.
+ address-family ipv4 ## Turns on IPv4 in the VRF.
+interface GigabitEthernet0 ## The management port. It connects to the processor and doesn’t forward user traffic.
+ vrf forwarding Mgmt-intf ## Enter this before the address, because it removes one that is already there.
+ ip address 10.0.250.1 255.255.255.0 ## The address in the management network.
+ip route vrf Mgmt-intf 0.0.0.0 0.0.0.0 10.0.250.254 ## A default route that only management uses.
+ip access-list standard MGMT-SRC
+ 10 permit 10.0.9.0 0.0.0.255 ## The administrators’ network, which arrives in the default VRF.
+ 20 permit 10.0.250.0 0.0.0.255 ## The out-of-band network, which arrives in Mgmt-intf.
+ 30 deny any log ## Shows who else tried.
+ipv6 access-list MGMT-SRC6 ## An IPv4 list says nothing about IPv6.
+ deny ipv6 any any log ## If R1 has an IPv6 address, the VTY lines answer on it.
+line vty 0 15 ## All of them. A connection takes the first free line, so one line without a list is a way in. Some devices have more, up to line 97.
+ access-class MGMT-SRC in vrf-also ## Without vrf-also, connections from every VRF are refused, whatever the list says.
+ ipv6 access-class MGMT-SRC6 in ## The same check for IPv6. Note the different word order.
+ login local ## Asks for a name and checks it against the username lines.
+ transport input ssh ## Closes Telnet.
+ exec-timeout 10 0 ## Ends a session after 10 idle minutes. That is the default. Never set 0 0, which means never.
+line con 0
+ login local ## The console needs a login too.
+ exec-timeout 10 0 ## An unattended console is an open door.
+line aux 0
+ no exec ## Nobody uses the auxiliary port, so it gets no prompt.
+ transport input none ## And it accepts no connection.
+no ip http server ## The plain web server.
+no ip http secure-server ## The encrypted one. Keep it if you use the web interface or RESTCONF, and give it a list of its own.
+note: To log in with a key, enter ip ssh pubkey-chain, then username ana, then key-string, and paste the public key. IOS stores only its hash.
+note: Before you change the access class, open a second session and schedule reload in 10. If you lock yourself out, the old configuration comes back. Cancel it with reload cancel, and don’t save until a new login works.
+verify: show ip ssh ## Expect version 2.0 and the algorithms you left in.
+verify: show users ## Who is logged in now, on which line and from where.
+verify: show ip access-lists MGMT-SRC ## Matches on each line.
+verify: show control-plane host open-ports ## The ports that the device listens on. Anything that you can’t explain should go. Not every platform has this command.
+== junos
+set system root-authentication encrypted-password "$6$invented$NotARealHash" ## Junos doesn’t commit without a root password. $6$ is SHA-512.
+set system login class ADMINS permissions all ## A class is a set of rights.
+set system login class ADMINS idle-timeout 10 ## Minutes. Without this line, an idle session stays open.
+set system login user ana class ADMINS ## A name for each person.
+set system login user ana authentication ssh-ed25519 "ssh-ed25519 AAAAinventedKey ana@example" ## Ana logs in with a key, and only its public half is on the device.
+set system login retry-options tries-before-disconnect 3 ## Closes the connection after three wrong passwords.
+set system services ssh root-login deny ## Nobody logs in as root over the network.
+set system services ssh connection-limit 10 ## Sessions at the same time.
+set system services ssh rate-limit 5 ## New connections per minute.
+set system management-instance ##! Moves fxp0 into the instance mgmt_junos, so that its routes are separate.
+set routing-instances mgmt_junos routing-options static route 0.0.0.0/0 next-hop 10.0.250.254 ## A default route that only management uses.
+set interfaces fxp0 unit 0 family inet address 10.0.250.1/24 ## The management port. Some platforms call it em0 or re0:mgmt-0.
+note: Junos has no access list for SSH itself. The filter on lo0, shown in the next example, decides who may connect.
+note: Telnet and the other services are off until you turn them on under system services. Look there for leftovers.
+note: The change to mgmt_junos cuts your session if you came in through fxp0. Use commit confirmed. Services such as syslog and TACACS+ have to be told to use the new instance.
+verify: show system users ## Who is logged in, from where, and for how long idle.
+verify: show system connections ## Every open port and connection of the Routing Engine.
+verify: show route table mgmt_junos.inet.0 ## The management routes, and nothing else.
+== eos
+username ana privilege 15 role network-admin secret Change-me-7 ##! EOS stores a SHA-512 hash.
+vrf instance MGMT ## The management VRF.
+interface Management1
+   vrf MGMT ## Enter this before the address.
+   ip address 10.0.250.1/24 ## The address in the management network.
+ip route vrf MGMT 0.0.0.0/0 10.0.250.254 ## A default route that only management uses.
+ip access-list standard MGMT-SRC
+   10 permit 10.0.9.0/24 ## The administrators’ network.
+   20 permit 10.0.250.0/24 ## The out-of-band network.
+   30 deny any log ## Shows who else tried.
+management ssh ## SSH version 2 is the only version that EOS has.
+   idle-timeout 10 ## Minutes. The default is 0, which means that an idle session never ends.
+   ip access-group MGMT-SRC in ## Checks connections in the default VRF.
+   ip access-group MGMT-SRC vrf MGMT in ## Each VRF needs a line of its own. This is the same trap as vrf-also, with the opposite effect: without it, the VRF isn’t filtered.
+   vrf MGMT ## Settings for this VRF.
+      no shutdown ## Lets the SSH server listen in the management VRF.
+management console ## The console port.
+   idle-timeout 10 ## The same limit for the console.
+management telnet ## Off by default.
+   shutdown ## Written out so that a later change shows up.
+management api http-commands ## The HTTPS interface for automation. Also off by default.
+   shutdown ## If you use it, restrict it as well.
+note: To log in with a key, add username ana ssh-key and the public key.
+note: configure session collects changes, and commit timer 00:10:00 takes them back unless you confirm in time.
+verify: show management ssh ## The state in each VRF, and the number of connections.
+verify: show users ## Who is logged in now, and from where.
