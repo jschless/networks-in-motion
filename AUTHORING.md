@@ -68,6 +68,11 @@ Addresses: use 10.0.0.0/8 inside, 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/
 
 A frame's 802.1Q priority is `pcp` beside `tag`. DSCP is `tos` (the DSCP value times 4) with `tosName`.
 
+## BGP and MPLS
+`BgpWire` in `src/js/bgp-wire.js` builds every BGP message. `BgpWire.send(h, { sport, dport, seq, ack }, p => { … })` makes the frame, and inside it `open`, `keepalive`, `notification`, `refresh` and `update` append messages, several if you like. An UPDATE takes `withdrawn`, `attrs` and `routes`. `attrs` come from `BgpWire.A`: `origin`, `asPath`, `nextHop`, `med`, `localPref`, `atomic`, `aggregator`, `communities`, `extCommunities`, `largeCommunities`, `originator`, `clusterList`, `pmsi`, and `reach` and `unreach` for the families `ipv6`, `labeled`, `vpnv4`, `vpnv6` and `evpn`. Sequence and acknowledgment numbers are yours: advance them by the message sizes. Give each packet its own `sport` or `seq`, or Wireshark warns about retransmissions.
+
+`Labels` in `src/js/labels.js` puts MPLS labels between Ethernet and IP: `Labels.frame(h, [{ label, ttl, tc, note }], p => { … })`, outermost first, then `Wire.ip4`, `udpOn` or `tcpOn` for what they carry. List `bgp-wire` or `labels` in `scripts` before your own files. `test/bgp-wire.test.js` shows how to call all of it. Wireshark shows a VNI in an EVPN route as an MPLS label, which is the VNI divided by 16.
+
 ## Wireless
 Models and packets: `Radio` (`radio.js`) and `RadioPackets` (`radio-packets.js`). Drawing: `Floor` and `Band` (`floor.js`). List the ones you use in `scripts`, in that order. `test/radio.test.js` and `figs/airtime-floor.js` show how to call them.
 

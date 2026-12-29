@@ -58,5 +58,18 @@
    "dmvpn",
    "multicast"
   ]
+ },
+ {
+  "part": "BGP, MPLS and overlays",
+  "chapters": [
+   "bgpsess",
+   "bgppath",
+   "bgppolicy",
+   "ibgp",
+   "isis",
+   "mpls",
+   "l3vpn",
+   "evpn"
+  ]
  }
 ]
