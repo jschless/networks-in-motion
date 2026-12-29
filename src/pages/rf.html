@@ -1,0 +1,105 @@
+<!--{"plane": "data", "title": "Radio basics: signal and noise", "short": "Radio basics: signal and noise", "blurb": "What happens to a signal between two antennas, why noise matters as much as strength, and how to give six access points a channel each.", "lead": "A wireless link has no fixed speed. Its rate follows from how far the signal stands above the noise, and nearly every design choice comes back to that distance.", "leaves": "Real signals bounce. Reflections make the level jump by 10 dB and more within a step, and these figures show only the average. They use one spatial stream and the 802.11ac rates. Antenna patterns, polarization, MIMO, people as obstacles, and the higher wall loss at higher frequencies are left out. The second figure assumes that an AP nobody waits for is always sending, which is the worst case, and it assumes a perfect receive filter. Device output imitates a Cisco controller with columns left out, and hasn’t been compared with one.", "scripts": ["radio", "radio-packets", "rf", "rf-packets", "floor", "figs/rf-link", "figs/rf-plan"]}-->
+<section id="rf-budget" data-nav="Link budget"><h2>Add up the gains and losses, and see what is left</h2>
+<p>A radio signal loses almost everything on its way. A phone does well on a millionth of a milliwatt. Nobody wants to multiply numbers like that, so radio people use decibels (dB), which turn every multiplication into an addition.</p>
+<p>Two rules cover most of it. Plus 3 dB is twice the power, and plus 10 dB is ten times the power. A dB is a comparison. A dBm is an actual level, compared with one milliwatt.</p><figure aria-labelledby="rf-link-t">
+  <div class="fighead" id="rf-link-set"><h3 id="rf-link-t">Follow the signal <small>Figure [[fig:rf-link]]. Drag phone B along the corridor. Play it to see each gain and loss. Pause at the end to open the frame.</small></h3>
+<fieldset><legend>Band</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-link-band" id="rf-link-band0" value="2.4"><span>2.4 GHz</span></label>
+<label><input type="radio" name="rf-link-band" id="rf-link-band1" value="5" checked><span>5 GHz</span></label>
+<label><input type="radio" name="rf-link-band" id="rf-link-band2" value="6"><span>6 GHz</span></label>
+</div></fieldset><fieldset><legend>AP1’s radio, in dBm</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-link-power" id="rf-link-power0" value="11"><span>11</span></label>
+<label><input type="radio" name="rf-link-power" id="rf-link-power1" value="14"><span>14</span></label>
+<label><input type="radio" name="rf-link-power" id="rf-link-power2" value="17" checked><span>17</span></label>
+<label><input type="radio" name="rf-link-power" id="rf-link-power3" value="20"><span>20</span></label>
+<label><input type="radio" name="rf-link-power" id="rf-link-power4" value="23"><span>23</span></label>
+</div></fieldset><fieldset><legend>AP1’s antenna</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-link-ant" id="rf-link-ant0" value="built" checked><span>Built in, 3 dBi</span></label>
+<label><input type="radio" name="rf-link-ant" id="rf-link-ant1" value="big"><span>Bigger, 6 dBi</span></label>
+<label><input type="radio" name="rf-link-ant" id="rf-link-ant2" value="cable"><span>Bigger, on a cable</span></label>
+</div></fieldset><fieldset><legend>Noise at the receiver</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-link-floor" id="rf-link-floor0" value="quiet" checked><span>Quiet</span></label>
+<label><input type="radio" name="rf-link-floor" id="rf-link-floor1" value="loud"><span>10 dB more</span></label>
+</div></fieldset><fieldset><legend>Who sends</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-link-dir" id="rf-link-dir0" value="down" checked><span>AP1</span></label>
+<label><input type="radio" name="rf-link-dir" id="rf-link-dir1" value="up"><span>The phone</span></label>
+</div></fieldset></div>
+  <div class="body" id="rf-link"></div>
+  <figcaption>The corridor is 64 meters long. The curve below it has the same scale from left to right, so each drop sits under its wall. The two thin walls cost 3 dB each and the concrete one 10 dB. Losses are rounded to whole dB. In free space, twice the distance costs 6 dB. Indoors it is more, and 9 dB is a common value for planning. The phone always sends 14 dBm with a 0 dBi antenna. The rates come from the minimum sensitivity in the 802.11ac standard, read as a distance to a floor of −95 dBm. Good receivers manage with several dB less. The controller’s output shows what AP1 hears.</figcaption>
+</figure>
+<h3 style="margin-top:18px">The words on a data sheet</h3>
+<div class="two"><dl><dt>dBi</dt><dd>Antenna gain, compared with an imaginary antenna that sends equally in all directions. Gain is focus. An antenna with more of it reaches farther in some directions and less far in others.</dd>
+<dt>EIRP</dt><dd>Effective isotropic radiated power: radio power, minus cable loss, plus antenna gain. Most legal limits are about this number. A better antenna can force you to turn the radio down.</dd>
+<dt>RSSI</dt><dd>Received signal strength indicator, the level that a receiver reports. The standard never defined it as a precise measurement. Two devices in one spot can differ by several dB.</dd></dl>
+<dl><dt>Noise floor</dt><dd>What the receiver hears when nobody sends. Physics sets −101 dBm for 20 MHz at room temperature, and the receiver’s own electronics add 5 to 10 dB.</dd>
+<dt>SNR</dt><dd>Signal-to-noise ratio, the distance between the two. This decides the rate. A common design target for voice is −67 dBm and at least 25 dB of SNR. Those are recommendations and not part of the standard.</dd>
+<dt>MCS</dt><dd>Modulation and coding scheme, a step on the ladder of rates. The sender picks it for every frame and drops down when acknowledgments go missing.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>Why does a higher band reach less far? The air hardly takes more. A receiving antenna of the same gain is smaller at a higher frequency, so it catches less. That costs about 7 dB between 2.4 and 5 GHz, and it is there from the first meter on. Walls add to it, because most materials also stop higher frequencies better.</p></div><div><p>The losses are the same in both directions, and so is the antenna gain. Only the power differs. An AP at 23 dBm and a phone at 14 make a link that is 9 dB weaker on the way back. The phone shows full bars, and its answers don’t arrive. More AP power makes this worse. Set 23 dBm and 2.4 GHz in the figure and drag the phone to the far end.</p></div></div>
+<p>The two ends also measure different things. The bars on a phone show what the phone hears. The RSSI in the controller’s client details shows what the AP hears. When a user and a controller disagree, both can be right.</p>
+<div class="check"><h3>A phone gets −60 dBm from the AP, and calls still break up. The noise floor there is −78 dBm. What is wrong?</h3><div>
+<button type="button" data-why="−60 dBm is a strong signal, above the usual target of −67. More power would raise it a little and wouldn’t remove what causes the noise.">The signal is too weak, so raise the AP’s power</button>
+<button type="button" data-ok data-why="−60 minus −78 leaves an SNR of only 18 dB, where a quiet place would give 35. Something nearby fills the channel. Find it, or move to another channel. Try more noise in figure [[fig:rf-link]].">The noise is too high</button>
+<button type="button" data-why="The AP hears the phone over the same path. With −60 dBm on the way down, the way back is unlikely to be the first problem.">The phone sends too quietly</button></div><output></output></div>
+</section>
+<section id="rf-channels" data-nav="Channels"><h2>Neighbors on the same channel take turns. Neighbors half on it don’t</h2>
+<p>One AP on a floor is easy. With six, they share the band. An AP that can read its neighbor waits politely, and time is lost. An AP whose channel only overlaps can’t read the neighbor. It hears noise and talks into it, and frames are lost.</p><figure aria-labelledby="rf-plan-t">
+  <div class="fighead" id="rf-plan-set"><h3 id="rf-plan-t">Plan the floor <small>Figure [[fig:rf-plan]]. Drag an AP, or select it and change its channel. Every AP sends one beacon, and you see who is affected.</small></h3>
+<fieldset><legend>Band</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-plan-band" id="rf-plan-band0" value="2.4" checked><span>2.4 GHz</span></label>
+<label><input type="radio" name="rf-plan-band" id="rf-plan-band1" value="5"><span>5 GHz</span></label>
+<label><input type="radio" name="rf-plan-band" id="rf-plan-band2" value="6"><span>6 GHz</span></label>
+</div></fieldset><fieldset id="rf-plan-only24"><legend>Channels to use</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-plan-set" id="rf-plan-set0" value="three"><span>1, 6, 11</span></label>
+<label><input type="radio" name="rf-plan-set" id="rf-plan-set1" value="four" checked><span>1, 4, 8, 11</span></label>
+<label><input type="radio" name="rf-plan-set" id="rf-plan-set2" value="one"><span>All on 6</span></label>
+</div></fieldset><fieldset id="rf-plan-only5"><legend>Radar (DFS) channels</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-plan-dfs" id="rf-plan-dfs0" value="no" checked><span>Avoid</span></label>
+<label><input type="radio" name="rf-plan-dfs" id="rf-plan-dfs1" value="dfs"><span>Use</span></label>
+</div></fieldset><fieldset id="rf-plan-wide"><legend>Channel width</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-plan-width" id="rf-plan-width0" value="20" checked><span>20 MHz</span></label>
+<label><input type="radio" name="rf-plan-width" id="rf-plan-width1" value="40"><span>40 MHz</span></label>
+<label><input type="radio" name="rf-plan-width" id="rf-plan-width2" value="80"><span>80 MHz</span></label>
+</div></fieldset><fieldset><legend>AP power</legend><div class="seg-ctl">
+<label><input type="radio" name="rf-plan-power" id="rf-plan-power0" value="8"><span>8 dBm</span></label>
+<label><input type="radio" name="rf-plan-power" id="rf-plan-power1" value="14" checked><span>14 dBm</span></label>
+<label><input type="radio" name="rf-plan-power" id="rf-plan-power2" value="20"><span>20 dBm</span></label>
+</div></fieldset><div><span class="lbl" id="rf-plan-who">Channel</span><div class="cost-ctl"><button type="button" id="rf-plan-less" aria-label="Previous channel">−</button><button type="button" id="rf-plan-ch" disabled aria-live="polite">6</button><button type="button" id="rf-plan-more" aria-label="Next channel">+</button></div></div></div>
+  <div class="body" id="rf-plan"></div>
+  <figcaption>The floor is 80 by 44 meters, with thin walls of 3 dB and a concrete core of 10 dB per wall. The filled area is where the sender is heard at −82 dBm, and the outlines are at −67 dBm, the sender’s own in full strength. Walls cost the same in every band here. Phones send 14 dBm. An overlapping signal is weakened by the transmit mask of the standard, and an AP waits for it only from −62 dBm upward. The strip shows 2.4 GHz to scale. In the other bands each box is one whole channel, named by its primary 20 MHz part, and long lists show only the channels in use. The total speed is a rough estimate with one stream, for comparing plans only. Each packet is what a laptop in the middle of the floor would capture.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>In 2.4 GHz, channel numbers are 5 MHz apart, but a signal is about 20 MHz wide. Channels 1 and 4 are 15 MHz apart, and that weakens the neighbor by only 6 dB. That is why 1, 4, 8 and 11 look like four channels and carry less than 1, 6 and 11. Countries that allow channel 13 can use 1, 5, 9 and 13, which just touch. One neighbor on channel 6 spoils that plan.</p></div><div><p>The same channel is the lesser evil. Two APs on channel 6 read each other and take turns, so nothing breaks. Each just gets less time. The mechanism belongs to the next chapter, “Sharing the air”. Here you need only the rule: same channel costs time, partial overlap costs frames.</p></div></div>
+<div class="check"><h3>A floor has six APs in 5 GHz, all at 80 MHz. Radar channels are avoided. Speed tests at night are great, and at ten in the morning they are terrible. What helps most?</h3><div>
+<button type="button" data-why="More power lets each AP hear more of its neighbors, so more of them have to wait.">Raise the power</button>
+<button type="button" data-ok data-why="Without radar channels there are only two 80 MHz channels for six APs, so they queue for each other as soon as everybody works. At 40 MHz there are four, at 20 MHz nine. Compare the widths in figure [[fig:rf-plan]].">Use narrower channels</button>
+<button type="button" data-why="Channel 165 stands alone and can’t be part of an 80 MHz channel.">Move two APs to channel 165</button></div><output></output></div>
+</section>
+<section id="rf-bands" data-nav="Bands"><h2>Three bands with three characters</h2>
+<div class="two"><dl><dt>2.4 GHz: far and full</dt><dd>Reaches farthest, has three clean channels, and shares them with Bluetooth and microwave ovens. Use only 20 MHz, because one 40 MHz channel would fill half the band. In a dense building, turn this radio off on some of the APs.</dd>
+<dt>5 GHz: the workhorse</dt><dd>25 channels of 20 MHz in the US, from 36 to 165. Without the radar channels, 9 are left. Wider channels are built from fixed pairs: 36 with 40, 44 with 48.</dd>
+<dt>6 GHz: wide and strict</dt><dd>59 channels of 20 MHz in the US, and fewer in Europe, where only the lower part is open. There are no old devices. WPA3 or OWE is required, so an old WPA2 network can’t simply be copied there.</dd></dl>
+<dl><dt>Width costs range</dt><dd>Twice the width gives about twice the rate, but it lets in twice the noise. That is 3 dB of SNR. It also leaves half as many channels for your neighbors. In an office, 20 or 40 MHz is a common choice for 5 GHz, and 80 is for few APs.</dd>
+<dt>Except in 6 GHz</dt><dd>For indoor APs, the US limits power per megahertz: 5 dBm for the AP, 6 dB less for its clients. A channel twice as wide may send twice the power, which cancels the extra noise. That is why 80 MHz is normal there.</dd>
+<dt>Primary channel</dt><dd>A wide channel still has one 20 MHz part that carries the beacons. If two APs must share a wide channel, give them the same primary, so that each can read the other.</dd></dl></div>
+<h3 style="margin-top:18px">Radar has priority</h3>
+<p>Channels 52 to 144 are shared with radar. An AP there must use dynamic frequency selection (DFS). It listens for a full minute before it may send. If it detects radar later, it has 10 seconds to tell its clients and leave, and the channel is off limits for 30 minutes. In Europe, the weather radar channels 120 to 128 need 10 minutes of listening first.</p>
+<div class="two"><div><p>You notice it when an AP is silent for a minute after a reboot, or when a whole room reconnects at once in the middle of a call. Check the controller’s log for radar events. If the same channel shows up again and again, remove it from the list. APs also mistake other signals for radar, so an event doesn’t prove that a radar is near.</p></div><div><p>Avoiding DFS altogether is the easy answer, and it is often wrong. It throws away 16 of 25 channels. A dense floor suffers more every day from APs that wait for each other than from a rare radar event. Clients are the real limit: they may not probe on these channels until they have heard an AP there, so they find such cells more slowly.</p></div></div>
+<h3 style="margin-top:18px">How a client finds a 6 GHz network</h3>
+<p>Listening on 59 channels for 100 ms each would take about six seconds. So a client takes one of these shortcuts.</p>
+<div class="two"><dl><dt>Ask the other radio</dt><dd>The beacon in 2.4 or 5 GHz carries a reduced neighbor report. It names the 6 GHz radio in the same housing and its channel. Open a 5 GHz beacon in figure [[fig:rf-plan]] to see it. If the AP runs only 6 GHz, this path is gone.</dd></dl>
+<dl><dt>Try the preferred channels</dt><dd>Every fourth channel, 15 in all from 5 to 229, is a preferred scanning channel. A client may send probe requests there. Put the primary channel of an 80 MHz cell on one of them. With 20 MHz cells elsewhere, clients depend on the report.</dd></dl></div>
+</section>
+<section id="rf-design" data-nav="More bars"><h2>More bars is the wrong goal</h2>
+<div class="two"><div><p>Coverage was the goal when a floor had ten laptops. Now nearly every place hears several APs, and the scarce thing is time on the channel. More power adds bars, and it adds APs that must wait for each other. It doesn’t make the phone any louder.</p>
+<p>So design from the client’s side. Look up what your weakest important device can send, often 12 to 15 dBm. Set the AP’s maximum near that. Then place enough APs that each spot has −67 dBm from one of them, and a second one within reach for roaming.</p></div><div><p>High power also makes clients stay too long. A phone decides by itself when to move, and it holds on while its own AP sounds good. It walks to the far end of the floor, still showing three bars, and sends at the slowest rate back to an AP that barely hears it. The chapter “Roaming” is about that.</p>
+<p>Automatic tuning doesn’t save a bad layout. Cisco’s power control aims for a set level at the third-strongest neighbor, −70 dBm by default. So it needs at least four APs that hear each other, and it reacts to where they hang. In a corridor they hear each other far too well, turn themselves down, and leave the rooms on both sides dark.</p></div></div>
+<h3 style="margin-top:18px">Antennas in brief</h3>
+<div class="two"><dl><dt>Omnidirectional</dt><dd>The usual ceiling AP. It sends sideways in a flat ring, and little straight up or down. Mounted on a wall, the ring stands on edge, and half of it goes to the floors above and below.</dd></dl>
+<dl><dt>Directional</dt><dd>Patch and sector antennas send to one side. Use them under high ceilings, in warehouse aisles and in stadiums, where you want small cells. They also hear less from the other directions, which is often the bigger gain.</dd></dl></div>
+<div class="check"><h3>Users in the corner offices complain. The AP there is at 20 dBm, their phones send 14 dBm. The phones show −66 dBm and the controller shows −72 dBm for them. What do you do?</h3><div>
+<button type="button" data-why="The phones would show more bars, and the controller would still show −72 dBm. The weaker direction doesn’t change.">Set the AP to 23 dBm</button>
+<button type="button" data-ok data-why="The way back is the weak one, and only a shorter path or a better antenna at the AP improves it. The gap of 6 dB is exactly the difference in power.">Move an AP closer</button>
+<button type="button" data-why="It would balance the two directions but improve neither. The AP would still hear −72 dBm.">Set the AP to 14 dBm</button></div><output></output></div>
+</section>
+<section id="rf-config" data-nav="Configure"><h2>Configure it</h2>
+<p>You rarely set each radio by hand. You set the limits, and the controller chooses within them. The limits are the design.</p>[[config:rf-profile]]</section>
+<section id="rf-labs" data-nav="Labs"><h2>Practice</h2><p>Containers have no radios, so no lab here shows a real signal. These two cover what is around it.</p><ul class="labs"><li>[[nl:enterprise-wireless-architecture]]: build the wired side of a wireless campus, and use its reading list for the radio theory.</li><li>[[nl:wireless-auth-control-operations]]: practice telling a radio problem from a login problem, using recorded evidence.</li></ul></section>

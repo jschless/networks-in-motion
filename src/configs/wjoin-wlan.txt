@@ -1,0 +1,27 @@
+title: A WLAN from name to air
+intro: A Catalyst 9800 splits a network into parts. The WLAN profile holds what the phone sees, the policy profile holds what happens to its traffic, and a policy tag puts the pair on an AP. If one part is missing, the name is never in the air.
+== ios
+vlan 10
+ name CLIENTS ## The VLAN where clients land. It has to be allowed on the trunk to the controller, and its gateway needs a DHCP relay.
+wlan CORP 10 Corp ##! The profile name, an ID and the SSID. Only the last one goes on the air.
+ no security wpa akm dot1x ## A new WLAN uses WPA2 with AES and expects 802.1X. This line turns the 802.1X part off.
+ security wpa akm psk ## Clients prove a passphrase instead.
+ security wpa psk set-key ascii 0 paper-otter-lantern-42 ## The passphrase, 8 to 63 characters. The 0 means that you typed it in clear text. This one is in a textbook, so don’t use it.
+ no shutdown ##! A new WLAN is off.
+wireless profile policy CORP-POLICY ##! The other half: the VLAN, timeouts and switching.
+ vlan 10 ## Where the client’s traffic comes out of the CAPWAP tunnel. A wrong VLAN here lets every client associate and leaves it without an address.
+ no shutdown ## The policy profile is off by default too. It is easy to forget this second one.
+wireless tag policy FLOOR-1 ##! A list of pairs.
+ wlan CORP policy CORP-POLICY ##! Joins the two halves. If either is shut down, the AP doesn’t get this WLAN.
+ap 0200.0000.a100 ##! The Ethernet MAC address of AP1, not that of its radio.
+ policy-tag FLOOR-1 ##! From now on AP1 announces Corp. Changing a tag makes the AP drop its controller and join again, so do it outside working hours.
+note: An AP that you give no tag gets the default policy tag. If a network shows on one AP and not on its neighbor, compare the tags first.
+note: To hide the name, enter no broadcast-ssid under the WLAN. The first figure shows what that costs.
+note: Client limits are set under the WLAN with client association limit. They cause status 17 when they are reached. The ranges depend on the AP and the release.
+verify: show ap tag summary ## Which policy tag each AP has.
+verify: show wireless tag policy detailed FLOOR-1 ## The WLAN and the policy profile that belong together.
+verify: show wireless client summary ## The state of every client. Run is good. Many clients in IP Learn mean trouble with the VLAN or DHCP.
+verify: show wireless client mac-address 0200.0000.000a detail ## Everything about one client: AP, cipher, login method, VLAN and address.
+verify: show wireless stats client delete reasons ## Counts why clients were removed. This is the quickest way to see one cause that hits many people.
+== junos none: Juniper’s access points are run from the Mist cloud and not from Junos. The same settings are in one place there: a WLAN, in a site or in a template, holds the SSID, the security, the passphrase and the VLAN. The client events show association, authorization and DHCP as separate steps, much like the first figure.
+== eos none: Arista’s access points are run from CloudVision and not from EOS. An SSID profile there holds the name, the security and the VLAN, and you turn it on for a group of APs. On an EOS switch you only configure the port and the VLANs that the AP uses.

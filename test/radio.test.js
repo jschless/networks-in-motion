@@ -47,5 +47,5 @@ test('Wireshark reads management frames, EAPOL keys and 2.4 GHz', { skip: T.miss
   list.push(P.mgmt(base, 12, p => p.f('Reason', 7, P.le16(7), 'x')).look('Reason'));
   for (const n of [1, 2, 3, 4, 'g1', 'g2']) list.push(P.open({ ch: 36, signal: -60, down: [1, 3, 'g1'].includes(n), client: c, bssid: ap }, 0x888e, 'EAPOL', p => P.key(p, { n, nonce: [1, 2, 3].includes(n) ? bytes(32) : undefined, mic: n === 1 ? undefined : bytes(16), data: [3, 'g1'].includes(n) ? bytes(56) : [] })).look('Key information'));
   T.wellFormed(list); const has = T.has(T.judge(list, { link: 127, prefs: ['wlan.check_checksum:TRUE'] }));
-  for (let n = 1; n <= 4; n++) has(new RegExp(`Message number: ${n}`)); has(/SSID.*Corp/); has(/SAE/); has(/Management Frame Protection Required: True/i); has(/Channel frequency: 2437/); has(/Reason code: .*0x0007/i); has(/PMKID List/i);
+  for (let n = 1; n <= 4; n++) has(new RegExp(`Message number: ${n}`)); has(/SSID.*Corp/); has(/SAE/); has(/1\.\. \.\.\.\. = Management Frame Protection Required/i); has(/Channel frequency: 2437/); has(/Reason code: .*0x0007/i); has(/PMKID List/i);
 });

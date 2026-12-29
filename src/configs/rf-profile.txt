@@ -1,0 +1,33 @@
+title: Power limits, channel width and rates for a floor
+intro: On a Catalyst 9800, an RF profile holds the radio settings for one band. An RF tag groups the profiles, and each AP gets a tag. Radio resource management (RRM) then picks channels and power inside these limits.
+== ios
+ap dot11 5ghz rf-profile OFFICE-5 ##! One profile for one band. It overrides the global radio settings for every AP that uses it.
+ tx-power max 17 ##! RRM may not go louder. Without a limit it can answer a coverage gap with power that phones can’t match.
+ tx-power min 11 ##! RRM may not go quieter. This keeps cells from shrinking when many APs hear each other well.
+ channel chan-width 40 ##! In MHz. Use 20 where APs are dense, or where you can’t use the radar channels.
+ rate RATE_6M disable ##! The two slowest rates go.
+ rate RATE_9M disable ##! A client that needs this rate is so far away that it should be using another AP.
+ rate RATE_12M mandatory ##! Every client must support this rate. Beacons go out at the lowest mandatory rate.
+ no shutdown ##! Puts the profile in use.
+ap dot11 24ghz rf-profile OFFICE-24 ##! The same for 2.4 GHz.
+ tx-power max 14 ##! Lower than in 5 GHz, because 2.4 GHz reaches farther at the same power.
+ tx-power min 5 ##! Leaves room to go down where many APs stand close together.
+ rate RATE_1M disable ##! This and the next lines turn off the oldest rates. Devices that know only 802.11b can’t join any more.
+ rate RATE_2M disable ##! A beacon at 1 or 2 Mb/s takes many times longer than one at 12.
+ rate RATE_5_5M disable ##! Another 802.11b rate.
+ rate RATE_6M disable ##! The slowest OFDM rate.
+ rate RATE_9M disable ##! Rarely used.
+ rate RATE_11M disable ##! The last 802.11b rate. While one is left on, newer clients spend airtime on protecting themselves.
+ rate RATE_12M mandatory ##! Now the lowest rate in this band.
+ no shutdown ##! Puts the profile in use.
+wireless tag rf OFFICE ##! The tag ties the profiles together.
+ 24ghz-rf-policy OFFICE-24 ##! The profile for 2.4 GHz.
+ 5ghz-rf-policy OFFICE-5 ##! The profile for 5 GHz. A name that doesn’t exist leaves the radio down, so check the spelling.
+ap 0200.0000.a100 ##! One AP, by its MAC address. Recent guides say to use the wired one, and older ones named the radio MAC.
+ rf-tag OFFICE ##! The AP drops its connection to the controller and comes back with the new settings.
+note: To pin one radio by hand, use ap name AP1 dot11 5ghz slot 1 txpower with a level from 1 to 8, or auto to give it back to RRM. Level 1 is the loudest, and each step is usually 3 dB. A radio you pinned stays there when a neighbor changes, so write down why.
+verify: show ap dot11 5ghz summary ## Channel, width and power of every radio. An asterisk means that RRM chose it. If most APs sit at the top of their range, there are too few APs or the range is wrong.
+verify: show wireless tag rf detailed OFFICE ## Which profile each band uses.
+verify: show ap name AP1 tag detail ## The tags that this AP really has.
+== junos none: Juniper’s access points are managed from the Mist cloud and not from Junos. The same settings are in an RF template: allowed channels, channel width, and minimum and maximum power for each band. A site uses one template, and radio management picks inside the limits.
+== eos none: Arista’s access points are managed from CloudVision CUE and not from EOS. Channel width, allowed channels and the power range are radio settings of a location, and access points inherit them from the location above.
