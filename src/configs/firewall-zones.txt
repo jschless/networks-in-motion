@@ -1,0 +1,106 @@
+title: Three zones with one policy
+intro: The firewall from the first figure. Inside users may open anything outside and HTTPS on the web server W. The outside may reach only HTTPS on W. The DMZ may start nothing. The firewall itself accepts SSH from inside. NAT is left out.
+== ios
+zone security INSIDE ## Creates the zone. It does nothing until an interface joins it.
+zone security DMZ ## For servers that the outside may reach.
+zone security OUTSIDE ## The zone named self already exists. It stands for the router’s own addresses.
+ip access-list extended TO-WEB
+ permit ip any host 10.0.2.80 ## Only the address. The class below adds the protocol. If you translate W’s address, name the private one here.
+ip access-list extended ADMINS
+ permit tcp 10.0.1.0 0.0.0.255 any eq 22 ## SSH from the users’ subnet to any address of the router.
+class-map type inspect match-any ANY-SESSION ## The type matters. A QoS class map isn’t accepted here.
+ match protocol tcp ## Every TCP connection, whatever the port.
+ match protocol udp ## Every UDP exchange.
+ match protocol icmp ## Ping, and the errors that belong to a session.
+class-map type inspect match-all WEB-IN ## match-all: the address and the protocol must both fit.
+ match access-group name TO-WEB ## Sessions to W.
+ match protocol https ## TCP port 443. It checks the port, not what is inside.
+class-map type inspect match-all SSH-ADMIN ## For the router itself.
+ match access-group name ADMINS ## Says who.
+ match protocol tcp ## Says what to inspect. The self zone supports only a few protocols, and plain TCP is one of them.
+parameter-map type inspect LONG-IDLE ##! Holds timers and limits. Without one, the defaults apply.
+ tcp idle-time 7200 ## Two hours instead of one, for connections that are often quiet.
+policy-map type inspect PM-INSIDE-OUT
+ class type inspect ANY-SESSION
+  inspect LONG-IDLE ##! Creates a session, so the answers need no rule. The name after it is the parameter map.
+ class class-default
+  drop log ## The default is a silent drop. With log you can see what is missing.
+policy-map type inspect PM-TO-WEB
+ class type inspect WEB-IN
+  inspect ## With the default timers.
+ class class-default
+  drop log ## Everything else to the DMZ. Expect many lines from an internet link.
+policy-map type inspect PM-INSIDE-SELF
+ class type inspect SSH-ADMIN
+  inspect ## SSH from inside.
+ class class-default
+  drop log ## Also drops DHCP, DNS and routing protocols that the router should hear from inside. Add a class for each one you use.
+policy-map type inspect PM-OUTSIDE-SELF
+ class class-default
+  drop ## Nothing from outside may reach the router itself. If BGP or IPsec comes in here, it needs a class. ESP needs pass, because it can’t be inspected.
+policy-map type inspect PM-SELF-OUTSIDE
+ class type inspect ANY-SESSION
+  inspect ## The router’s own NTP, DNS and pings. Without this, their answers would run into the policy above.
+ class class-default
+  pass ## The router may send anything else, but gets no answers to it.
+zone-pair security INSIDE-OUTSIDE source INSIDE destination OUTSIDE ## One pair for each direction in which sessions may start.
+ service-policy type inspect PM-INSIDE-OUT ## A pair without a policy drops everything.
+zone-pair security INSIDE-DMZ source INSIDE destination DMZ ## Users to W.
+ service-policy type inspect PM-TO-WEB ## The same policy as from outside.
+zone-pair security OUTSIDE-DMZ source OUTSIDE destination DMZ ## The internet to W.
+ service-policy type inspect PM-TO-WEB ## No pair starts in the DMZ, so a server that has been taken over can’t open a session anywhere.
+zone-pair security INSIDE-SELF source INSIDE destination self ## Without this pair, inside could reach every service of the router.
+ service-policy type inspect PM-INSIDE-SELF ## SSH only.
+zone-pair security OUTSIDE-SELF source OUTSIDE destination self ## The one that people forget. The default is to allow it.
+ service-policy type inspect PM-OUTSIDE-SELF ## Drops everything.
+zone-pair security SELF-OUTSIDE source self destination OUTSIDE ## Goes with the pair above.
+ service-policy type inspect PM-SELF-OUTSIDE ## Creates sessions, so that answers can return.
+interface GigabitEthernet0/0/1
+ ip address 10.0.1.1 255.255.255.0 ## The users.
+ zone-member security INSIDE ## Do this last. From here on, traffic to any interface without a zone is dropped.
+interface GigabitEthernet0/0/3
+ ip address 10.0.2.1 255.255.255.0 ## The servers.
+ zone-member security DMZ ## Filters between the users and the servers too.
+interface GigabitEthernet0/0/0
+ ip address 203.0.113.2 255.255.255.252 ## The provider.
+ zone-member security OUTSIDE ## If you are logged in through this interface, this line cuts you off.
+note: The order matters. Build zones, classes, policies and pairs first, and put the interfaces into zones last. Use reload in 10 if you work remotely.
+note: IPv6 needs its own check. An IPv4 access list matches no IPv6 packet, so WEB-IN and SSH-ADMIN here never let IPv6 in.
+verify: show zone security ## Every interface that carries traffic should be in a zone. A missing one explains a total outage.
+verify: show zone-pair security ## Each pair and its policy.
+verify: show policy-map type inspect zone-pair sessions ## The session table, by zone pair, and the counters of class-default.
+verify: show platform hardware qfp active feature firewall drop ## On IOS XE, the drops by reason. Invalid TCP Initiator is worth a look: often it means TCP packets that aren’t a SYN and fit no session.
+== junos
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.1.1/24 ## The users.
+set interfaces ge-0/0/3 unit 0 family inet address 10.0.2.1/24 ## The servers.
+set interfaces ge-0/0/0 unit 0 family inet address 203.0.113.2/30 ## The provider.
+set security zones security-zone inside interfaces ge-0/0/1.0 ## Zones take logical interfaces. One that is in no zone drops all traffic.
+set security zones security-zone dmz interfaces ge-0/0/3.0 ## The servers.
+set security zones security-zone outside interfaces ge-0/0/0.0 ## No services are listed here, so the SRX itself answers nothing from outside.
+set security zones security-zone inside host-inbound-traffic system-services ssh ## Traffic to the SRX itself. The default is closed, the opposite of IOS.
+set security address-book global address WEB 10.0.2.80/32 ## Policies use names, not addresses. Use the private address, because the SRX looks up the policy after destination NAT.
+set security policies from-zone inside to-zone outside policy ANY-SESSION match source-address any ## A policy must have all three match conditions.
+set security policies from-zone inside to-zone outside policy ANY-SESSION match destination-address any ## Any server.
+set security policies from-zone inside to-zone outside policy ANY-SESSION match application any ## Any protocol and port.
+set security policies from-zone inside to-zone outside policy ANY-SESSION then permit ## Permit is always stateful here. The answers need no policy.
+set security policies from-zone inside to-zone dmz policy WEB-IN match source-address any ## Users to W.
+set security policies from-zone inside to-zone dmz policy WEB-IN match destination-address WEB ## The name from the address book.
+set security policies from-zone inside to-zone dmz policy WEB-IN match application junos-https ## A predefined application: TCP port 443.
+set security policies from-zone inside to-zone dmz policy WEB-IN then permit ## Creates a session.
+set security policies from-zone outside to-zone dmz policy WEB-IN match source-address any ## The internet to W.
+set security policies from-zone outside to-zone dmz policy WEB-IN match destination-address WEB ## Only W.
+set security policies from-zone outside to-zone dmz policy WEB-IN match application junos-https ## Only HTTPS.
+set security policies from-zone outside to-zone dmz policy WEB-IN then permit ## Creates a session.
+set security policies from-zone outside to-zone dmz policy WEB-IN then log session-close ## One log line for each session, when it ends, with its byte counts.
+set security policies global policy LOG-REST match source-address any ## Global policies are read after the ones for a zone pair.
+set security policies global policy LOG-REST match destination-address any ## Everything that is left.
+set security policies global policy LOG-REST match application any ## Any protocol.
+set security policies global policy LOG-REST then deny ## The default denies too, but writes nothing.
+set security policies global policy LOG-REST then log session-init ## A denied session never closes, so log it at the start.
+set security policies default-policy deny-all ## Already the default. Written down so that nobody has to guess.
+note: Two interfaces in the same zone can’t talk to each other without a policy from the zone to itself. On IOS they can.
+note: The TCP idle timeout is 30 minutes here, half of the IOS value. Change it for one application with inactivity-timeout.
+verify: show security flow session ## The session table. Each session has two lines, In and Out: the packet that opened it and the answer that is expected.
+verify: show security policies hit-count ## Which policies are used. Zero on one that should be busy means that an earlier one takes its traffic.
+verify: show security zones ## The interfaces of each zone and the services that the SRX answers there.
+== eos none: EOS switches filter with stateless access lists. They keep no session table, so there is no line here that does the same job. The closest thing is an access list that permits established and names the return traffic, as in the chapter on access lists. It checks flags, not connections. Arista’s segmentation service, MSS, also filters without state in the switch, and can send chosen traffic to a separate firewall. Put a real firewall between the zones, and use the switch for VLANs, VRFs and the first rough filter.
