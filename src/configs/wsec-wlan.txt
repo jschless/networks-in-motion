@@ -3,29 +3,29 @@ intro: One network for a rollout, one with WPA3 only, and one with a login for e
 == ios
 aaa authentication dot1x DOT1X-LIST group NAC ## A named list for the third network. It points to the RADIUS servers in the group NAC.
 wlan Corp-Mixed 10 Corp ##! Profile name, number and the network name that users see. This is transition mode, for a rollout.
- no security wpa akm dot1x ## A new WLAN starts with 802.1X. Take it out before you add a passphrase.
- security wpa psk set-key ascii 0 Example-Pass-Phrase-1 ## One passphrase for WPA2 and WPA3. That is the weak spot of this mode. The 0 says that the key is typed in plain text.
- security wpa wpa3 ## Adds WPA3 to WPA2, which is on by default.
- security wpa akm psk ## For clients that know only WPA2.
- security wpa akm sae ## For clients that know WPA3.
- security pmf optional ## Lets old clients in without protected management frames. SAE clients use them anyway.
+ no security wpa akm dot1x ##! A new WLAN starts with 802.1X. Take it out before you add a passphrase.
+ security wpa psk set-key ascii 0 Example-Pass-Phrase-1 ##! One passphrase for WPA2 and WPA3. That is the weak spot of this mode. The 0 says that the key is typed in plain text.
+ security wpa wpa3 ##! Adds WPA3 to WPA2, which is on by default.
+ security wpa akm psk ##! For clients that know only WPA2.
+ security wpa akm sae ##! For clients that know WPA3.
+ security pmf optional ##! Lets old clients in without protected management frames. SAE clients use them anyway.
  no shutdown ##! Enter this last. A running WLAN refuses many changes.
 wlan Corp-WPA3 11 Corp-New ##! WPA3-Personal only, for when no old client is left.
- no security wpa akm dot1x ## As above.
- no security wpa wpa2 ## Closes the old way in.
- security wpa psk set-key ascii 0 Example-Pass-Phrase-2 ## A new passphrase. The old one may already be in somebody’s recording.
- security wpa wpa3 ## WPA3 alone now.
- security wpa akm sae ## The only way in.
- security wpa akm sae pwe h2e ## Only hash-to-element. The default accepts the older method too. 6 GHz needs this one.
- security pmf mandatory ## WPA3 requires it, and the WLAN doesn’t come up without it.
+ no security wpa akm dot1x ##! As above.
+ no security wpa wpa2 ##! Closes the old way in.
+ security wpa psk set-key ascii 0 Example-Pass-Phrase-2 ##! A new passphrase. The old one may already be in somebody’s recording.
+ security wpa wpa3 ##! WPA3 alone now.
+ security wpa akm sae ##! The only way in.
+ security wpa akm sae pwe h2e ##! Only hash-to-element. The default accepts the older method too. 6 GHz needs this one.
+ security pmf mandatory ##! WPA3 requires it, and the WLAN doesn’t come up without it.
  no shutdown ##! Turns the network on.
 wlan Corp-Login 12 Corp-Login ##! WPA3-Enterprise. Every user or device proves itself.
- no security wpa akm dot1x ## Removes 802.1X with SHA-1, the WPA2 version.
- no security wpa wpa2 ## WPA3 only.
- security wpa wpa3 ## Turns WPA3 on.
- security wpa akm dot1x-sha256 ## 802.1X with SHA-256, the WPA3 version. Clients that know only the old one can’t join.
- security dot1x authentication-list DOT1X-LIST ## Which RADIUS servers check the login.
- security pmf mandatory ## Required for WPA3-Enterprise.
+ no security wpa akm dot1x ##! Removes 802.1X with SHA-1, the WPA2 version.
+ no security wpa wpa2 ##! WPA3 only.
+ security wpa wpa3 ##! Turns WPA3 on.
+ security wpa akm dot1x-sha256 ##! 802.1X with SHA-256, the WPA3 version. Clients that know only the old one can’t join.
+ security dot1x authentication-list DOT1X-LIST ##! Which RADIUS servers check the login.
+ security pmf mandatory ##! Required for WPA3-Enterprise.
  no shutdown ##! Turns the network on.
 note: When every AP and every client that matters runs WPA3, the line transition-disable in a WLAN with WPA3 tells clients to forget the WPA2 way in. Clients remember it, so going back to WPA2 afterward means visiting them one by one.
 note: Changing the security of a WLAN takes it down for a moment, and everyone on it reconnects.

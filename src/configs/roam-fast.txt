@@ -1,0 +1,21 @@
+title: Fast roaming on a WLAN
+intro: The network Corp uses 802.1X with the RADIUS method list CORP-DOT1X, which already exists. This block adds 802.11r, 802.11k and 802.11v.
+== ios
+wlan CORP 10 Corp ##! The WLAN profile. For fast roaming between two controllers, use the same profile on both.
+ shutdown ##! Clients drop here. The WLAN has to be off while its security changes, so plan a window.
+ security dot1x authentication-list CORP-DOT1X ##! Which RADIUS servers answer a full login.
+ security ft ##! Turns 802.11r on. The default is adaptive, which hides it from the security element and offers it only to devices known to handle it.
+ security wpa akm dot1x ##! Ordinary 802.1X stays available, for clients without 802.11r. They still get OKC, which is on by default.
+ security wpa akm ft dot1x ##! Adds 802.1X with fast transition to the beacon. Some old clients can’t read this and don’t join at all. Test them, or leave the network on adaptive.
+ no security ft over-the-ds ##! Uses fast transition over the air only. Then a phone talks to the new AP directly and finds out at once whether it is reachable.
+ security ft reassociation-timeout 20 ##! Seconds that the new AP keeps the prepared key. 20 is the default.
+ assisted-roaming neighbor-list ##! 802.11k. The AP answers a phone’s request with a list of nearby APs and their channels.
+ bss-transition ##! 802.11v. Lets the controller suggest another AP. It is on by default, and written out here so that nobody wonders.
+ no shutdown ##! Brings the network back.
+note: For WPA2 or WPA3 with a password, the lines are security wpa akm ft psk and security wpa akm ft sae.
+note: Start with adaptive or with one test network. If a scanner or printer vanishes the moment 802.11r goes on, take out the two ft lines before you look anywhere else.
+verify: show wlan name CORP ## Shows whether fast transition is enabled, adaptive or off, and whether 802.11k and 802.11v are on.
+verify: show wireless client mac-address 0200.0000.0b0b mobility history ## One line for each AP the phone was on, with the time and the roam type.
+verify: show wireless client mac-address 0200.0000.0b0b detail ## The AP, the signal and the key management in use now. Check that a phone that should use 802.11r really does.
+== junos none: Juniper Mist runs its access points from the cloud, and there is no controller. The WLAN settings there have a choice for fast roaming: default, which is key caching on each AP alone, opportunistic key caching or .11r.
+== eos none: Arista Wi-Fi is also run from the cloud, in CloudVision CUE. 802.11r and opportunistic key caching are in the security settings of an SSID. 802.11k and 802.11v are under RF optimization.

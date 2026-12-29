@@ -1,0 +1,117 @@
+<!--{"plane": "ctl", "title": "Roaming: from one AP to the next", "short": "Roaming", "blurb": "Who decides when a phone changes APs, why some hold on too long, and how 802.11r shrinks the gap in a call.", "lead": "A phone on a call walks down a corridor, and its AP falls behind. The network can’t move it. The phone has to notice, look around, choose, and prove who it is again, all between two words.", "leaves": "The walk uses one phone, one band and a signal that varies in a fixed pattern. Real clients have more rules, and most vendors don’t publish them. Retries, load and noise play no part. The times in the second figure are typical values put together from a few constants, not measurements, and real ones vary a lot. Keys, nonces and integrity codes are invented bytes, so they don’t verify. The messages between controllers are shown by purpose only, because they are encrypted and Cisco doesn’t publish their format. FlexConnect roaming, WPA3 with a password, 6 GHz and Wi-Fi 7 multi-link clients are left out. Device output imitates IOS XE with columns removed, and hasn’t been compared with a controller.", "scripts": ["auth", "radio", "radio-packets", "roam", "roam-packets", "floor", "figs/roam-walk", "figs/roam-gap", "figs/roam-move"]}-->
+<section id="roam-decide" data-nav="Who decides"><h2>The client decides, and the network can only ask</h2>
+<p>Two APs that announce the same network name with the same security form one network, and a client may move between them. The standard gives that decision to the client and says nothing about when to take it. So every phone, laptop and scanner has its own rules. Most have two: a signal below which it starts to look, and a margin by which a new AP must be better. The margin is called hysteresis.</p><figure aria-labelledby="roam-walk-t">
+  <div class="fighead" id="roam-walk-set"><h3 id="roam-walk-t">Walk down the corridor <small>Figure [[fig:roam-walk]]. Choose a phone and a design, then follow the walk. The phone, P, stops for a while between AP1 and AP2. Drag it along the hall, or drag an AP. Pause to open a message.</small></h3>
+<fieldset><legend>The phone is</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-walk-client" id="roam-walk-client0" value="normal"><span>Reasonable</span></label>
+<label><input type="radio" name="roam-walk-client" id="roam-walk-client1" value="sticky" checked><span>Sticky</span></label>
+<label><input type="radio" name="roam-walk-client" id="roam-walk-client2" value="deaf"><span>Sticky, ignores advice</span></label>
+<label><input type="radio" name="roam-walk-client" id="roam-walk-client3" value="nervous"><span>Nervous</span></label>
+</div></fieldset><fieldset><legend>AP power</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-walk-power" id="roam-walk-power0" value="high" checked><span>17 dBm</span></label>
+<label><input type="radio" name="roam-walk-power" id="roam-walk-power1" value="mid"><span>11 dBm</span></label>
+<label><input type="radio" name="roam-walk-power" id="roam-walk-power2" value="low"><span>5 dBm</span></label>
+</div></fieldset><fieldset><legend>An AP every</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-walk-gap" id="roam-walk-gap0" value="20"><span>20 m</span></label>
+<label><input type="radio" name="roam-walk-gap" id="roam-walk-gap1" value="30" checked><span>30 m</span></label>
+<label><input type="radio" name="roam-walk-gap" id="roam-walk-gap2" value="40"><span>40 m</span></label>
+</div></fieldset><fieldset><legend>Help from the network</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-walk-help" id="roam-walk-help0" value="none" checked><span>None</span></label>
+<label><input type="radio" name="roam-walk-help" id="roam-walk-help1" value="k"><span>802.11k</span></label>
+<label><input type="radio" name="roam-walk-help" id="roam-walk-help2" value="kv"><span>802.11k and v</span></label>
+</div></fieldset></div>
+  <div class="body" id="roam-walk"></div>
+  <figcaption>The hall is 100 meters long. The outline around each AP is −67 dBm, a common target for voice, and the filled area reaches to −82 dBm. The graph shows every AP at the place of the phone, and the yellow band marks the one in use. Hatching marks signals below −82 dBm. The reasonable phone looks around below −70 dBm and wants 8 dB more, which is close to what Apple publishes for the iPhone. The sticky ones wait until −80 dBm. The nervous one looks below −55 dBm and moves for 1 dB. Without a neighbor list, a search takes 110 ms on each of 25 channels. Real phones have shortcuts. The suggestion goes out when the AP hears the phone at −78 dBm or less. Playback is twice as fast as the walk and pauses for the text. Magenta marks are roams on the graph and suggestions on the timeline.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>A sticky client isn’t broken. Its limit is just low. It stays on AP1 while it stands under AP2, because it only watches the AP it has. This hurts everybody else as well. A frame at a slow rate takes many times longer, and the whole channel waits for it.</p>
+<p>Without a margin, the opposite happens. Halfway between two APs, the signals trade places every few seconds as people walk by. A nervous client follows each change, and each change is a short hole in the call.</p></div>
+<div><p>More AP power makes sticky clients worse. At 17 dBm, AP1 is still good enough at the far side of AP2. It is also misleading, because the phone sends with less power than the AP. It hears the AP well, but the AP barely hears it. Set the AP near the power of the weakest client you care about, often 10 to 14 dBm, and place the APs to match.</p>
+<p>Turn the power down without moving the APs, and you get holes. The roam happens at about the same place, because both APs got weaker by the same amount. The signal at that place is what you lose.</p></div></div>
+<h3>What the network can do</h3>
+<div class="two"><dl><dt>802.11k, the neighbor report</dt><dd>The client asks its AP for a list of APs nearby, with their channels. It then listens on a few channels and not on all 25 in the 5 GHz band. It moves sooner and leaves its call for less time.</dd>
+<dt>802.11v, BSS transition</dt><dd>The AP suggests another AP. The client may accept, refuse or not answer. An AP can add a warning that it will disconnect the client soon. That does move a stubborn client, but it breaks the call of one that has nowhere to go.</dd></dl>
+<dl><dt>Minimum data rates</dt><dd>Turn off the slowest rates, such as 1, 2, 5.5, 6 and 9 Mb/s. Then beacons and other control traffic no longer reach so far, and a distant client loses its AP earlier. Check that old devices still join.</dd>
+<dt>Settings on the client</dt><dd>Laptops and scanners often have a roaming setting in the driver. For a fleet of handheld scanners, this is usually the only real fix.</dd></dl></div>
+<div class="check"><h3>A laptop sits right under AP7, but the controller shows it on AP2 at −76 dBm. AP7 is healthy and nearly empty. What is the most likely reason?</h3><div>
+<button type="button" data-why="Controllers don’t assign clients. They can suggest a move with 802.11v or refuse a client, but the laptop chooses.">The controller hasn’t assigned it to AP7</button>
+<button type="button" data-ok data-why="As long as AP2 is above the point where this driver starts to look, it never finds out about AP7. Look at the driver version and its roaming setting, then at the power of AP2.">The laptop’s own limit is lower than −76 dBm</button>
+<button type="button" data-why="The laptop isn’t looking, so it won’t notice. More power would also make AP7’s own clients stick to it.">AP7 needs more power</button></div><output></output></div>
+</section>
+<section id="roam-keys" data-nav="Fast keys"><h2>Most of the gap is the login</h2>
+<p>Every AP needs a fresh session key with the client. With 802.1X, that key comes from a master key, the PMK, and the PMK comes from a login that goes to the RADIUS server and back many times. Do it in full on every roam, and a call has a hole in it. All the fast methods do the same thing: they keep the result of the first login.</p><figure aria-labelledby="roam-gap-t">
+  <div class="fighead" id="roam-gap-set"><h3 id="roam-gap-t">Move in the middle of a word <small>Figure [[fig:roam-gap]]. Pick how the phone gets its keys at AP2, and what might go wrong. The lanes compare all four methods on one scale. Pause and open any message.</small></h3>
+<fieldset><legend>The network uses</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-gap-how" id="roam-gap-how0" value="full" checked><span>Full 802.1X</span></label>
+<label><input type="radio" name="roam-gap-how" id="roam-gap-how1" value="cache"><span>PMK cache</span></label>
+<label><input type="radio" name="roam-gap-how" id="roam-gap-how2" value="okc"><span>OKC</span></label>
+<label><input type="radio" name="roam-gap-how" id="roam-gap-how3" value="ft"><span>802.11r</span></label>
+</div></fieldset><fieldset><legend>AP2 is</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-gap-where" id="roam-gap-where0" value="new" checked><span>New to this phone</span></label>
+<label><input type="radio" name="roam-gap-where" id="roam-gap-where1" value="back"><span>One it used before</span></label>
+<label><input type="radio" name="roam-gap-where" id="roam-gap-where2" value="group"><span>In another mobility group</span></label>
+</div></fieldset><fieldset><legend>RADIUS server</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-gap-server" id="roam-gap-server0" value="lan" checked><span>Same building</span></label>
+<label><input type="radio" name="roam-gap-server" id="roam-gap-server1" value="wan"><span>Another city</span></label>
+</div></fieldset></div>
+  <div class="body" id="roam-gap"></div>
+  <figcaption>Yellow is the call with the chosen method, and hatching is silence. Typical values, not measurements: 5 ms for each frame on the air with all waiting and processing, 10 ms to change the channel, 9 trips to the server for EAP-TLS, 8 ms for each answer, and a round trip of 2 or 60 ms. Playback is stretched so that each message can be read, so the lanes are to scale but the speed isn’t. AP2 stands for the AP and its controller together. The eight middle trips are drawn as one arrow. The search for AP2 comes before the start and isn’t counted. The controllers in the last “AP2 is” setting know each other but don’t share keys.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>PMK caching</dt><dd>The client and one AP remember the key from an earlier visit. It helps when you come back and does nothing for an AP you have never used.</dd>
+<dt>Opportunistic key caching (OKC)</dt><dd>The controller shares the key between all its APs. The client computes the name that the key would have at the new AP and offers it. OKC isn’t part of the 802.11 standard, and not every client does it. Juniper’s guide names iPhones as an example.</dd></dl>
+<dl><dt>802.11r, fast transition</dt><dd>The keys are planned for roaming from the start, and the handshake rides inside the authentication and reassociation frames. Four frames on the air, and no separate handshake.</dd>
+<dt>With a password</dt><dd>WPA2 and WPA3 with a password have no RADIUS server, so the gap is short anyway. 802.11r still saves the four-way handshake, and with WPA3 the costly password exchange as well.</dd></dl></div>
+<p>A common target is a gap below 50 ms, because phones hide a lost packet or two. At about 150 ms, people notice. These are design targets. The 802.11 standard sets no limit.</p>
+<h3>How 802.11r gets a key without asking again</h3>
+<div class="two"><div><p>At the first login, the client and the controller turn the PMK into a first key, PMK-R0. It is tied to the network name and to the mobility domain, a number that a set of APs announces. From R0 they make a second key for each AP, PMK-R1, tied to the address of that AP. The controller gives each AP only its own R1. If somebody steals one AP, they don’t have the keys of the others.</p></div>
+<div><p>The client can compute any R1 by itself, because it knows R0 and reads the AP’s address from the air. So at a new AP, both sides already share a secret. They swap two random numbers and have a session key. The third and fourth frames prove it. A PMKID works in the same spirit: it names a key without revealing it.</p></div></div>
+<p>There are two ways to carry this. Over the air, the client talks to the new AP directly. Over the DS (distribution system, the wired side), it talks through its old AP first. That sounds faster, but it depends on an AP that is already fading. Most designs use over the air.</p>
+<h3>Why old clients vanish when you turn it on</h3>
+<p>With 802.11r, the beacon lists a new kind of login in its security element. A client that doesn’t support it should skip the unknown entry and use the ordinary 802.1X entry beside it. Some old drivers give up on the whole list instead. They don’t join slowly, they don’t join at all, and the controller logs nothing because they never send a request. Cisco’s adaptive mode avoids this. The security element stays as it was, and the beacon carries the mobility domain and a private hint for devices that know the trick, such as Apple’s and newer Samsung phones. The price is that other clients which do support 802.11r may not use it.</p>
+<div class="check"><h3>Calls on Wi-Fi phones drop out for half a second at every AP change. The signal is good everywhere, and the RADIUS log shows a new login for the same phone every time it moves. What is wrong?</h3><div>
+<button type="button" data-why="The signal is good everywhere, and a hole in the coverage wouldn’t produce a tidy login at each AP.">Coverage: the APs are too far apart</button>
+<button type="button" data-ok data-why="A roam with a cached key or with 802.11r never reaches the RADIUS server. A login at each AP means that the phone and the network share no method. Check the key management in the client details, and whether all APs are in one mobility domain and group.">Fast roaming isn’t working for these phones</button>
+<button type="button" data-why="A faster server would shorten the gap, but the phones shouldn’t be asking it at all.">The RADIUS server is too slow</button></div><output></output></div>
+</section>
+<section id="roam-controllers" data-nav="Controllers"><h2>Keep the address when the controller changes</h2>
+<p>Inside one controller, a roam changes nothing on the wired side. Between two controllers, somebody has to answer two questions: does the new one know this client, and does the client’s IP address still fit there? Controllers that list each other as mobility peers hand clients over and build a tunnel for the case where the address doesn’t fit.</p><figure aria-labelledby="roam-move-t">
+  <div class="fighead" id="roam-move-set"><h3 id="roam-move-t">Change the controller <small>Figure [[fig:roam-move]]. AP1 belongs to WLC1, AP2 to WLC2. Pick the VLANs and whether the tunnel works. Click a controller to see only its output.</small></h3>
+<fieldset><legend>The client</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-move-kind" id="roam-move-kind0" value="same"><span>Same VLAN on both</span></label>
+<label><input type="radio" name="roam-move-kind" id="roam-move-kind1" value="other" checked><span>Different VLANs</span></label>
+<label><input type="radio" name="roam-move-kind" id="roam-move-kind2" value="guest"><span>Guest with an anchor</span></label>
+</div></fieldset><fieldset><legend>Tunnel to the peer</legend><div class="seg-ctl">
+<label><input type="radio" name="roam-move-tunnel" id="roam-move-tunnel0" value="up" checked><span>Up</span></label>
+<label><input type="radio" name="roam-move-tunnel" id="roam-move-tunnel1" value="down"><span>Blocked by a firewall</span></label>
+</div></fieldset></div>
+  <div class="body" id="roam-move"></div>
+  <figcaption>Yellow is the path of the client’s traffic. S1 is the wired network, and GA is a guest anchor in the DMZ. The tunnels are drawn as direct lines, although their packets cross the wired network. The messages are named by purpose, not by their real names. In the guest case, the blocked tunnel is the one from WLC2 to GA. What a controller does with a client while its peer can’t be reached differs between releases.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Layer 2 roam</dt><dd>The client’s VLAN is the same on both controllers. The new one takes over completely.</dd>
+<dt>Layer 3 roam</dt><dd>The VLAN is different. The old controller becomes the anchor and keeps the address. The new one becomes the foreign controller and tunnels the traffic back.</dd>
+<dt>The exam trap</dt><dd>A Catalyst 9800 compares the VLAN ID, not the subnet. VLAN 20 on both sides with two different subnets counts as layer 2. The client keeps an address that no longer works. Use one VLAN ID for one subnet across all peers. Between an older AireOS controller and a 9800, every roam is layer 3.</dd></dl>
+<dl><dt>Mobility group</dt><dd>Controllers with the same group name. They hand over clients and also share the keys for fast roaming. Up to 24 controllers.</dd>
+<dt>Mobility list</dt><dd>All controllers that know each other, up to 72, in any group. Between groups, a client keeps its address but logs in again in full.</dd>
+<dt>Guest anchor</dt><dd>A controller in the DMZ where all guest traffic ends, whichever AP the guest uses. The tunnel is always there, not only after a roam. Large packets need room for the tunnel header, so a guest network where small pages load and big ones hang is an MTU problem.</dd></dl></div>
+<div class="check"><h3>Phones keep working when they walk from building A to building B, but data sessions break and the phones have a new address. Each building has its own controller. What do you check first?</h3><div>
+<button type="button" data-ok data-why="With the tunnel up, the controller in building A would stay the anchor and the phone would keep its address. A new address means that building B treated it as a new client. Run show wireless mobility summary on both sides.">The mobility tunnel between the controllers</button>
+<button type="button" data-why="The phones roam and reconnect, so the radio side works.">The transmit power between the buildings</button>
+<button type="button" data-why="The phones asked for a new address because they landed in another subnet, not because a lease ran out.">The lease time in DHCP</button></div><output></output></div>
+</section>
+<section id="roam-diagnose" data-nav="Diagnose"><h2>Is it roaming, or is it coverage?</h2>
+<p>“The Wi-Fi drops when I walk” can mean either, and the fixes are opposite. For a hole you add an AP or power. For a sticky client you often take power away. Ask one question first: at the moment of trouble, was there another AP that the client could have used?</p>
+<div class="scroll"><table><thead><tr><th scope="col">What you see</th><th scope="col">Likely cause</th><th scope="col">Next step</th></tr></thead><tbody>
+<tr><th scope="row">Weak signal, and a survey at that spot finds no AP above −67 dBm</th><td>Coverage</td><td>Move or add an AP. No roaming setting helps.</td></tr>
+<tr><th scope="row">Weak signal, and another AP is loud at that spot</th><td>Sticky client</td><td>Lower the AP power, turn off slow rates, update the driver, turn on 802.11k and 802.11v.</td></tr>
+<tr><th scope="row">Good signal, short dropouts exactly at each AP change</th><td>Slow keys</td><td>Look for a full login at each roam. Compare the roam type in the mobility history.</td></tr>
+<tr><th scope="row">Many changes while the client sits still</th><td>No margin, or two equally strong APs</td><td>Check the driver’s roaming setting. Look for APs too close together at the same power.</td></tr>
+<tr><th scope="row">Trouble only at the border between two areas</th><td>Controllers, groups or VLANs</td><td>Check the mobility peers and the client’s address before and after.</td></tr>
+<tr><th scope="row">One kind of device can’t join since a change</th><td>802.11r in the beacon</td><td>Go back to adaptive, or give those devices their own network.</td></tr></tbody></table></div>
+<p style="margin-top:18px">Test with the device that complains, on the path where it complains. A survey laptop with good antennas hears more than a phone in a pocket, and it has other roaming rules. In a capture, take both channels at once, because a roam starts on one and ends on the other.</p>
+<div class="check"><h3>In the stairwell, calls drop. A survey shows AP3 at −79 dBm there and nothing louder. A colleague wants to turn on 802.11r and 802.11k. Will it help?</h3><div>
+<button type="button" data-why="They do, but there is no AP worth moving to. The phone would find out faster that there is nothing.">Yes, both make roaming faster</button>
+<button type="button" data-ok data-why="No AP is loud enough, so the stairwell needs its own AP or a better place for AP3. Roaming features help only where two cells overlap.">No, this is a hole in the coverage</button>
+<button type="button" data-why="A neighbor list is as good as the neighbors on it. Here they are all too weak.">Only 802.11k helps</button></div><output></output></div>
+</section>
+<section id="roam-config" data-nav="Configure"><h2>Configure it</h2>[[config:roam-fast]]
+[[config:roam-mobility]]</section>
+<section id="roam-labs" data-nav="Labs"><h2>Practice what can run without radios</h2><p>Virtual labs have no radio, so nobody can roam in them. They cover the parts that a roam depends on.</p><ul class="labs"><li>[[nl:wireless-auth-control-operations]]: run a real EAP-TLS login against a RADIUS server, and count the messages that fast roaming saves.</li><li>[[nl:enterprise-wireless-architecture]]: map networks to VLANs across a campus, and answer its question of what must stay the same when a client roams.</li></ul></section>

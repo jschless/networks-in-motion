@@ -83,7 +83,7 @@ Configs are for a Cisco Catalyst 9800 controller (IOS XE), because Juniper Mist 
 - Never claim that something was tested on a device.
 
 ## Configs
-Find syntax you aren't sure about in the cEOS labs, or with WebSearch in vendor documentation. `## note` explains a line, `##! note` marks one that Batfish can't parse and that you confirmed in documentation. Never use `##!` to silence a line you haven't confirmed. If you can't confirm it, leave the line out. `== junos none: text` is for a platform without the feature.
+Find syntax you aren't sure about in the cEOS labs, or with WebSearch in vendor documentation. `## note` explains a line, `##! note` marks one that Batfish can't parse and that you confirmed in documentation. Never use `##!` to silence a line you haven't confirmed. If you can't confirm it, leave the line out. Batfish skips lines inside `wlan`, `wireless` and `ap` blocks without a warning, so mark every line there `##!`. The checker insists on it. `== junos none: text` is for a platform without the feature.
 
 ## Check your work
     node --test test/NAME*.test.js

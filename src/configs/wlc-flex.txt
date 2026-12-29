@@ -1,0 +1,27 @@
+title: Local switching on a Catalyst 9800
+intro: Three profiles hold the settings and two tags attach them to AP1. The WLAN profile STAFF, with its network name and security, exists already.
+== ios
+wireless profile policy STAFF-BRANCH ##! How clients are treated: where they are switched and in which VLAN.
+ no central switching ##! The AP bridges the frames itself. Central switching is the default.
+ no central dhcp ##! The client’s DHCP goes straight to the branch too. Otherwise it would get an address from head office.
+ no central association ##! The AP handles the association itself, so it doesn’t need the controller for it.
+ vlan STAFF ##! A VLAN name here, not a number. Each branch can give the name its own number.
+ no shutdown ##! A policy profile starts disabled. If the network name never shows up, look here first.
+wireless profile flex BRANCH-1 ##! What the AP has to know about its own switch port.
+ native-vlan-id 10 ##! Must be the native VLAN of the switch port.
+ vlan-name STAFF ##! The same name as in the policy profile, letter for letter. If it differs, clients can’t join.
+  vlan-id 20 ##! The number in this branch. AP1 tags with it.
+wireless tag policy BRANCH-WLANS ##! Which networks these APs send out.
+ wlan STAFF policy STAFF-BRANCH ##! Ties the WLAN profile to the policy profile.
+wireless tag site BRANCH-1 ##! Which building the AP is in.
+ flex-profile BRANCH-1 ##! Uses the VLANs from above.
+ no local-site ##! This line, and nothing else, turns the AP into a FlexConnect AP.
+ap 0200.0000.a101 ##! One AP, by the MAC address of its Ethernet port.
+ policy-tag BRANCH-WLANS ##! Its networks.
+ site-tag BRANCH-1 ##! Its building. The AP leaves the controller and joins again, so change tags outside working hours.
+note: Two halves must agree: no central switching in the policy profile and no local-site in the site tag. An AP with a default site tag stays in local mode, whatever the policy profile says.
+verify: wireless config validate ## Looks for profiles and tags that point at something missing.
+verify: show ap tag summary ## Each AP with its three tags, and whether any of them is misconfigured.
+verify: show wireless profile policy detailed STAFF-BRANCH ## Central switching and central DHCP should say disabled, and the status enabled.
+== junos none: Juniper’s access points are run from the Mist cloud, not from a Junos device. They always switch locally: choose the VLAN in the WLAN’s settings and allow it on the AP’s switch port. If a site needs a tunnel, there is a separate appliance, Mist Edge.
+== eos none: Arista’s access points are run from CloudVision, not from an EOS device. They normally switch locally: set the VLAN in the SSID’s profile and allow it on the AP’s switch port.

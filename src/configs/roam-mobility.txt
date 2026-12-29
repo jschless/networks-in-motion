@@ -1,0 +1,18 @@
+title: A mobility group and a guest anchor
+intro: This is WLC1 at 10.0.99.11. WLC2 is 10.0.99.12, and the guest anchor GA is 10.0.90.10. WLC2 has the same lines with WLC1 as its member.
+== ios
+wireless mobility group name CAMPUS ##! Controllers with the same group name share fast roaming keys. The default name is “default”.
+wireless mobility mac-address 0200.0000.9801 ##! The identity of this controller. Set it by hand on a redundant pair, or the tunnels can fail after a switchover.
+wireless mobility group member mac-address 0200.0000.9802 ip 10.0.99.12 group CAMPUS ##! WLC2, with its own mobility MAC address and its group name. A wrong MAC address or name keeps the tunnel down.
+wireless mobility group member mac-address 0200.0000.9809 ip 10.0.90.10 group DMZ ##! The guest anchor. It is a peer in another group, because it has no need for the campus keys.
+wireless profile policy GUEST-TUNNEL ##! The policy for the guest WLAN on this controller.
+ shutdown ##! A policy profile has to be off while it changes.
+ mobility anchor 10.0.90.10 priority 3 ##! Sends all guests of this policy to GA. With two anchors, the priority decides which is used first.
+ no shutdown ##! Turns the policy on again.
+note: On GA, the guest policy says only mobility anchor, without an address. That makes GA the exit point. The WLAN profile and its security must match on both sides.
+note: Every firewall between the controllers must allow UDP 16666 for control and UDP 16667 for data, in both directions.
+note: Controllers in each other’s member list but in different groups can still move a client with its address. The client then needs a full login, because the keys aren’t shared.
+verify: show wireless mobility summary ## Each peer should say Up. If only the control or the data path is down, look for a firewall that knows one port and not the other.
+verify: show wireless client summary ## The role column says Local, Export Anchor or Export Foreign for each client.
+== junos none: Juniper Mist has no controllers to group. To bring clients of many APs or sites to one place, such as a guest network in a DMZ, the APs build tunnels to a Mist Edge appliance.
+== eos none: Arista Wi-Fi has no controllers to group either. An SSID can send its traffic through a VXLAN tunnel, or another kind, to one central device. That plays the part of the anchor.

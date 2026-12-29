@@ -2,7 +2,7 @@
 """Parses every example config with Batfish. Needs pybatfish and a Batfish service on localhost:
     docker run -d -p 9996:9996 batfish/batfish
 Usage: check_configs.py [name ...]"""
-import logging, sys, tempfile, uuid
+import logging, re, sys, tempfile, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,14 +29,23 @@ with tempfile.TemporaryDirectory() as d:
 
 bad = 0
 seen = {}
+# Batfish skips the lines inside these Catalyst 9800 blocks without a warning, so its silence proves nothing there.
+SILENT = re.compile(r"(wlan|wireless|ap) ")
 for _, w in warn.iterrows():
     key = w["Filename"].split("/")[-1][:-4]
     seen.setdefault(key, {})[int(w["Line"]) - 1 - len(HEAD[todo[key][1]])] = w["Comment"]
 for key, (c, p) in todo.items():
+    silent = False
     for i, (code, _, unparsed) in enumerate(c["platforms"][p]["lines"]):
+        if not code.startswith(" "):
+            silent = p == "ios" and bool(SILENT.match(code))
         w = seen.get(key, {}).get(i)
         hard = w and "unrecognized" in w.lower()
-        if hard and not unparsed or unparsed and not w:
+        if silent:
+            if not unparsed:
+                bad += 1
+                print(f"FAIL {key}: {code.strip()}  [inside a block that Batfish skips, so mark it ##!]")
+        elif hard and not unparsed or unparsed and not w:
             bad += 1
             print(f"{'FAIL' if hard else 'UNMARK'} {key}: {code.strip()}  [{w}]")
         elif w and not unparsed:

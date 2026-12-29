@@ -6,9 +6,9 @@ wireless profile airtime-fairness ATF-STAFF 1 ##! A policy with a name and a num
 wireless profile airtime-fairness ATF-GUEST 2 ##! The second policy.
  weight 20 ##! 20 out of 100, when both networks are busy.
 wireless profile policy STAFF ##! The policy profile that the staff network uses.
- dot11 5ghz airtime-fairness ATF-STAFF ## Applies to this band only. 2.4 GHz has its own line.
+ dot11 5ghz airtime-fairness ATF-STAFF ##! Applies to this band only. 2.4 GHz has its own line.
 wireless profile policy GUEST ##! The policy profile that the guest network uses.
- dot11 5ghz airtime-fairness ATF-GUEST ## The smaller share.
+ dot11 5ghz airtime-fairness ATF-GUEST ##! The smaller share.
 ap dot11 5ghz rf-profile OFFICE-5G ##! The mode is set for each RF profile.
  airtime-fairness mode enforce-policy ##! Makes the shares count. The other choice, monitor, only measures. Start with that.
 note: It covers what the AP sends. Uploads from clients still take their turns by contention.

@@ -4,13 +4,13 @@ intro: A Catalyst 9800 splits a network into parts. The WLAN profile holds what 
 vlan 10
  name CLIENTS ## The VLAN where clients land. It has to be allowed on the trunk to the controller, and its gateway needs a DHCP relay.
 wlan CORP 10 Corp ##! The profile name, an ID and the SSID. Only the last one goes on the air.
- no security wpa akm dot1x ## A new WLAN uses WPA2 with AES and expects 802.1X. This line turns the 802.1X part off.
- security wpa akm psk ## Clients prove a passphrase instead.
- security wpa psk set-key ascii 0 paper-otter-lantern-42 ## The passphrase, 8 to 63 characters. The 0 means that you typed it in clear text. This one is in a textbook, so don’t use it.
+ no security wpa akm dot1x ##! A new WLAN uses WPA2 with AES and expects 802.1X. This line turns the 802.1X part off.
+ security wpa akm psk ##! Clients prove a passphrase instead.
+ security wpa psk set-key ascii 0 paper-otter-lantern-42 ##! The passphrase, 8 to 63 characters. The 0 means that you typed it in clear text. This one is in a textbook, so don’t use it.
  no shutdown ##! A new WLAN is off.
 wireless profile policy CORP-POLICY ##! The other half: the VLAN, timeouts and switching.
- vlan 10 ## Where the client’s traffic comes out of the CAPWAP tunnel. A wrong VLAN here lets every client associate and leaves it without an address.
- no shutdown ## The policy profile is off by default too. It is easy to forget this second one.
+ vlan 10 ##! Where the client’s traffic comes out of the CAPWAP tunnel. A wrong VLAN here lets every client associate and leaves it without an address.
+ no shutdown ##! The policy profile is off by default too. It is easy to forget this second one.
 wireless tag policy FLOOR-1 ##! A list of pairs.
  wlan CORP policy CORP-POLICY ##! Joins the two halves. If either is shut down, the AP doesn’t get this WLAN.
 ap 0200.0000.a100 ##! The Ethernet MAC address of AP1, not that of its radio.

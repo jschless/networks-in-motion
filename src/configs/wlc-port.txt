@@ -1,0 +1,46 @@
+title: The switch port for an AP
+intro: This is AP1’s port on SW1 in figure [[fig:wlc-path]]. AP1’s own traffic is untagged in VLAN 10, and clients that are switched locally arrive tagged with VLAN 20.
+== ios
+ip dhcp pool APS ## The pool for the VLAN of the access points.
+ network 10.1.10.0 255.255.255.0 ## The subnet of VLAN 10.
+ default-router 10.1.10.1 ## Without a gateway AP1 never leaves its own VLAN.
+ option 43 hex f104.0a00.6314 ## Type f1, length 4, then the controller’s address: 0a.00.63.14 is 10.0.99.20. Two controllers make the length 08.
+vlan 10 ## Access points only. Keep other devices out of it.
+ name AP-MGMT ## A label for people.
+vlan 20 ## Clients that AP1 switches by itself.
+ name STAFF ## A label for people.
+interface GigabitEthernet1/0/1
+ switchport mode trunk ## An AP with local switching needs a trunk. For a purely tunneled AP, use an access port in VLAN 10.
+ switchport trunk native vlan 10 ## AP1 sends its own traffic, the CAPWAP tunnel, without a tag. It must land in the VLAN that has the DHCP scope.
+ switchport trunk allowed vlan 10,20 ## Only what this AP needs. A client VLAN missing here is the classic FlexConnect fault.
+ switchport nonegotiate ## The far end is an AP and doesn’t speak DTP.
+ spanning-tree portfast trunk ## Forwards at once. Without it, AP1 may give up on DHCP while the port is still waiting.
+ spanning-tree bpduguard enable ## Someone will unplug the AP one day and connect a switch.
+note: The AP’s power comes from the same port. If its radios stay off or run weak, check show power inline before you suspect the controller.
+verify: show interfaces GigabitEthernet1/0/1 trunk ## Native VLAN 10, and 20 in the last list, “forwarding and not pruned”.
+verify: show mac address-table interface GigabitEthernet1/0/1 ## With central switching you see one MAC address, the AP’s. With local switching you also see each client in VLAN 20.
+== junos
+set vlans AP-MGMT vlan-id 10 ## Access points only.
+set vlans STAFF vlan-id 20 ## Clients that the AP switches by itself.
+set interfaces ge-0/0/1 native-vlan-id 10 ## Untagged frames belong to VLAN 10. Junos has no native VLAN until you set one.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode trunk ## A trunk, for local switching.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members AP-MGMT ## The native VLAN has to be a member too. Without this line the AP’s own traffic is dropped.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members STAFF ## The client VLAN.
+set protocols rstp interface ge-0/0/1 edge ## Forwards at once, like portfast.
+set protocols rstp bpdu-block-on-edge ##! BPDU guard for every edge port.
+note: On a switch without PoE enabled by default, add set poe interface ge-0/0/1.
+verify: show ethernet-switching interface ge-0/0/1 ## VLAN 10 should be untagged and VLAN 20 tagged.
+verify: show ethernet-switching table interface ge-0/0/1 ## The AP in VLAN 10, and each locally switched client in VLAN 20.
+== eos
+vlan 10 ## Access points only.
+   name AP-MGMT ## A label for people.
+vlan 20 ## Clients that the AP switches by itself.
+   name STAFF ## A label for people.
+interface Ethernet1
+   switchport mode trunk ## A trunk, for local switching.
+   switchport trunk native vlan 10 ## The AP’s own traffic has no tag and belongs here.
+   switchport trunk allowed vlan 10,20 ## Only what this AP needs.
+   spanning-tree portfast ## Forwards at once. On EOS the same line serves access ports and trunks.
+   spanning-tree bpduguard enable ## Shuts the port if a switch appears on it.
+verify: show interfaces Ethernet1 trunk ## Native VLAN 10, and 10 and 20 allowed.
+verify: show mac address-table interface Ethernet1 ## The AP in VLAN 10, and each locally switched client in VLAN 20.
