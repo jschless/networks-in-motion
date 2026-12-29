@@ -1,0 +1,119 @@
+title: The provider’s side: trust the customer for its own block only
+intro: This is P1 on its session with C. Each entry of the inbound policy answers one question, and the order matters. A blackhole route is a /32. If C’s ROA stops at /24, that /32 is RPKI invalid, so the blackhole entry has to come before the validation entry.
+== ios
+ip bgp-community new-format ## Shows communities as 64510:80.
+ip route 10.66.66.66 255.255.255.255 Null0 ## The discard address. Every router that should drop traffic needs this line.
+ip prefix-list C-NETS seq 5 permit 192.0.2.0/24 le 25 ## C’s block. Leave out “le 25” if you never agreed to take anything longer.
+ip prefix-list C-HOSTS seq 5 permit 192.0.2.0/24 ge 32 ## Single hosts inside the block, for blackhole routes only.
+ip as-path access-list 10 permit ^64500(_64500)*$ ## C’s own number, once or repeated. A leaked route has other numbers behind it.
+ip community-list standard USE-LAST permit 64510:80 ## The value we published for “use this last”.
+ip community-list standard BLACKHOLE permit 65535:666 ## The standard’s value, from RFC 7999.
+route-map FROM-C permit 10
+ match community BLACKHOLE ## The tag,
+ match ip address prefix-list C-HOSTS ## and one of C’s own hosts. Both must be true, or C could switch off somebody else.
+ set ip next-hop 10.66.66.66 ## Leads to Null0 on every router that has the static route.
+ set local-preference 200 ## The same as for C’s other routes.
+ set community no-export additive ## Keeps the /32 inside our AS. “additive” keeps C’s tag.
+route-map FROM-C deny 20
+ match rpki invalid ##! Refuses a route that contradicts a ROA. A lower local preference wouldn’t stop a longer prefix.
+route-map FROM-C permit 30
+ match ip address prefix-list C-NETS ## C’s block,
+ match as-path 10 ## started by C itself,
+ match community USE-LAST ## with the request to use it last.
+ set local-preference 80 ## Below the 100 that we give routes from peers.
+route-map FROM-C permit 40
+ match ip address prefix-list C-NETS ## The same two checks, for a route without a request.
+ match as-path 10 ## C’s own number only.
+ set local-preference 200 ## Customers before peers, because customers pay.
+router bgp 64510
+ bgp router-id 10.255.0.4 ## Any address that is unique among the routers it talks to.
+ bgp rpki server tcp 10.0.12.1 port 323 refresh 600 ##! The validator. The router asks it for news every 600 seconds.
+ neighbor 10.0.5.2 remote-as 64500 ## C.
+ neighbor 10.0.5.2 disable-connected-check ## IOS refuses an eBGP route whose next hop isn’t on the link. The discard address isn’t.
+ neighbor 10.255.0.2 remote-as 64510 ## Another router in our AS.
+ neighbor 10.255.0.2 update-source Loopback0 ## The usual iBGP session between loopbacks.
+ address-family ipv4
+  neighbor 10.0.5.2 activate ## Exchanges IPv4 routes with C.
+  neighbor 10.0.5.2 route-map FROM-C in ## The policy above. A route that matches no entry is refused.
+  neighbor 10.0.5.2 maximum-prefix 100 80 restart 30 ## Logs at 80 routes and closes the session above 100. “restart” opens it again after 30 minutes.
+  neighbor 10.255.0.2 activate ## Exchanges IPv4 routes inside the AS.
+  neighbor 10.255.0.2 send-community ## Needed on iBGP, too. Without it, no-export is lost right here.
+note: If you set next-hop-self on the iBGP session, IOS may replace the discard address with its own. The other routers then carry the flood all the way here. Check the next hop of the /32 on another router.
+note: With a validator configured, IOS XE also uses the result in the best path choice by itself: invalid routes aren’t chosen, and valid beats not found before local preference is compared. Know which of the two mechanisms does the work on your router.
+verify: show bgp ipv4 unicast neighbors 10.0.5.2 routes ## What passed the policy, with the local preference it got.
+verify: show bgp ipv4 unicast rpki servers ## The validator should be up. If it is down for long enough, every route becomes not found.
+verify: show bgp ipv4 unicast summary ## “Idle (PfxCt)” in the last column means that the limit was exceeded.
+== junos
+set routing-options autonomous-system 64510 ## Our AS.
+set routing-options router-id 10.255.0.4 ## Any address that is unique among the routers it talks to.
+set routing-options validation group VALIDATORS session 10.0.12.1 port 323 ## The validator.
+set policy-options community USE-LAST members 64510:80 ## The value we published for “use this last”.
+set policy-options community BLACKHOLE members 65535:666 ## The standard’s value, from RFC 7999.
+set policy-options community NO-EXPORT members no-export ## The well-known community by its name.
+set policy-options as-path C-ONLY "64500+" ## C’s own number, one or more times. Junos compares whole AS numbers, not text.
+set policy-options policy-statement FROM-C term blackhole from community BLACKHOLE ## The tag,
+set policy-options policy-statement FROM-C term blackhole from route-filter 192.0.2.0/24 prefix-length-range /32-/32 ## and one of C’s own hosts.
+set policy-options policy-statement FROM-C term blackhole then community add NO-EXPORT ## Keeps the /32 inside our AS.
+set policy-options policy-statement FROM-C term blackhole then next-hop discard ## Drops the traffic here. No discard address is needed.
+set policy-options policy-statement FROM-C term blackhole then accept ## Done with this route.
+set policy-options policy-statement FROM-C term invalid from validation-database invalid ## Asks the validator’s data.
+set policy-options policy-statement FROM-C term invalid then validation-state invalid ##! Writes the result on the route, so that you can see it.
+set policy-options policy-statement FROM-C term invalid then reject ## Refuses it.
+set policy-options policy-statement FROM-C term last from route-filter 192.0.2.0/24 upto /25 ## C’s block,
+set policy-options policy-statement FROM-C term last from as-path C-ONLY ## started by C itself,
+set policy-options policy-statement FROM-C term last from community USE-LAST ## with the request to use it last.
+set policy-options policy-statement FROM-C term last then local-preference 80 ## Below the 100 that we give routes from peers.
+set policy-options policy-statement FROM-C term last then accept ## Done.
+set policy-options policy-statement FROM-C term normal from route-filter 192.0.2.0/24 upto /25 ## The same, for a route without a request.
+set policy-options policy-statement FROM-C term normal from as-path C-ONLY ## C’s own number only.
+set policy-options policy-statement FROM-C term normal then local-preference 200 ## Customers before peers.
+set policy-options policy-statement FROM-C term normal then accept ## Done.
+set policy-options policy-statement FROM-C term rest then reject ## The end of the list. Without it, Junos accepts what is left.
+set protocols bgp group CUSTOMERS type external ## An eBGP group.
+set protocols bgp group CUSTOMERS neighbor 10.0.5.2 peer-as 64500 ## C.
+set protocols bgp group CUSTOMERS neighbor 10.0.5.2 import FROM-C ## The policy above.
+set protocols bgp group CUSTOMERS neighbor 10.0.5.2 family inet unicast prefix-limit maximum 100 ## Counts what C sends, before the policy.
+set protocols bgp group CUSTOMERS neighbor 10.0.5.2 family inet unicast prefix-limit teardown 80 ## Without “teardown”, Junos only writes to the log. It warns at 80 percent.
+set protocols bgp group CUSTOMERS neighbor 10.0.5.2 family inet unicast prefix-limit teardown idle-timeout 30 ## Minutes until it tries again. Without it, the session comes back almost at once and fails again.
+note: The discard next hop works on this router. Other border routers need a term in their iBGP import policy that matches the community and discards as well.
+note: accepted-prefix-limit counts only what the policy accepted. A good filter then hides the leak from the counter, so use prefix-limit if you want to hear about it.
+verify: show route receive-protocol bgp 10.0.5.2 ## What C sent. Add “hidden” to see the refused routes.
+verify: show validation session ## The validator’s session should be Up.
+verify: show validation database ## The lines that came from ROAs.
+== eos
+ip route 10.66.66.66/32 Null0 ## The discard address. Every router that should drop traffic needs this line.
+ip prefix-list C-NETS seq 5 permit 192.0.2.0/24 le 25 ## C’s block. Leave out “le 25” if you never agreed to take anything longer.
+ip prefix-list C-HOSTS seq 5 permit 192.0.2.0/24 ge 32 ## Single hosts, for blackhole routes only.
+ip as-path access-list C-ONLY permit ^64500(_64500)*$ any ## C’s own number, once or repeated. “any” is about the origin attribute.
+ip community-list standard USE-LAST permit 64510:80 ## The value we published for “use this last”.
+ip community-list standard BLACKHOLE permit 65535:666 ## The standard’s value, from RFC 7999.
+route-map FROM-C permit 10
+   match community BLACKHOLE ## The tag,
+   match ip address prefix-list C-HOSTS ## and one of C’s own hosts.
+   set ip next-hop 10.66.66.66 ## Leads to Null0 on every router that has the static route.
+   set local-preference 200 ## The same as for C’s other routes.
+   set community no-export additive ## Keeps the /32 inside our AS.
+route-map FROM-C permit 30
+   match ip address prefix-list C-NETS ## C’s block,
+   match as-path C-ONLY ## started by C itself,
+   match community USE-LAST ## with the request to use it last.
+   set local-preference 80 ## Below the 100 that we give routes from peers.
+route-map FROM-C permit 40
+   match ip address prefix-list C-NETS ## The same, for a route without a request.
+   match as-path C-ONLY ## C’s own number only.
+   set local-preference 200 ## Customers before peers.
+router bgp 64510
+   router-id 10.255.0.4 ## Any address that is unique among the routers it talks to.
+   neighbor 10.0.5.2 remote-as 64500 ## C.
+   neighbor 10.0.5.2 maximum-routes 100 ## EOS says routes where IOS says prefix. Closes the session above 100.
+   neighbor 10.255.0.2 remote-as 64510 ## Another router in our AS.
+   neighbor 10.255.0.2 update-source Loopback0 ## The usual iBGP session between loopbacks.
+   neighbor 10.255.0.2 send-community ## Needed on iBGP, too. Without it, no-export is lost right here.
+   address-family ipv4
+      neighbor 10.0.5.2 activate ## Exchanges IPv4 routes with C.
+      neighbor 10.0.5.2 route-map FROM-C in ## The policy above. A route that matches no entry is refused.
+      neighbor 10.255.0.2 activate ## Exchanges IPv4 routes inside the AS.
+note: EOS validates origins too, from release 4.24.0F. It takes an rpki cache under router bgp and a match in the route map. We couldn’t confirm the full syntax, so it is missing here.
+note: We couldn’t confirm whether EOS accepts a next hop from an eBGP neighbor that isn’t on the link. Send a test /32 and look for it in the routing table before you rely on it.
+verify: show bgp neighbors 10.0.5.2 received-routes ## What C sent, before the policy.
+verify: show bgp neighbors 10.0.5.2 routes ## What is left after it.

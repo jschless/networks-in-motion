@@ -1,0 +1,70 @@
+title: The customer’s side: send your own routes and nothing else
+intro: This is C from the first figure, on its new session with P1. The filter toward P1 is the one whose absence caused the leak. C needs the same on every other session with a provider. This line is the backup, so the route also carries the community from the second figure.
+== ios
+ip bgp-community new-format ## Shows communities as 64510:80. Without it, IOS prints one long number.
+ip route 192.0.2.0 255.255.255.0 Null0 ## Keeps the /24 in the routing table, so that the network statement below always finds it.
+ip prefix-list OUR-NETS seq 5 permit 192.0.2.0/24 ## Our own block, exactly. Everything that isn’t listed is denied.
+ip prefix-list FROM-P1 seq 5 deny 192.0.2.0/24 le 32 ## Nobody else should tell us how to reach our own network.
+ip prefix-list FROM-P1 seq 10 permit 0.0.0.0/0 le 24 ## Everything else, up to a /24. This includes a default route, if the provider sends one.
+route-map TO-P1 permit 10
+ match ip address prefix-list OUR-NETS ## Routes from P2 don’t match, and a route map ends with an invisible deny.
+ set community 64510:80 ## Asks P1 to use this line last. Replaces any community the route already had, unless you add “additive”.
+router bgp 64500
+ bgp router-id 10.255.0.3 ## Any address that is unique among the routers it talks to.
+ neighbor 10.0.5.1 remote-as 64510 ## P1.
+ address-family ipv4
+  network 192.0.2.0 mask 255.255.255.0 ## Puts our block into BGP.
+  neighbor 10.0.5.1 activate ## Exchanges IPv4 routes with P1.
+  neighbor 10.0.5.1 send-community ## Off by default. Without it, the tag above is removed and nothing tells you.
+  neighbor 10.0.5.1 prefix-list FROM-P1 in ## What we accept.
+  neighbor 10.0.5.1 route-map TO-P1 out ## What we send. Configure this line before the session comes up for the first time.
+note: By default, IOS XE sends and accepts everything on a session without a policy. From release 17.2.1, bgp safe-ebgp-policy turns that around.
+verify: show bgp ipv4 unicast neighbors 10.0.5.1 advertised-routes ## Exactly one route. Look at this before and after every change.
+verify: show bgp ipv4 unicast regexp ^$ ## The routes that start in our own AS. The list above should hold nothing else.
+== junos
+set routing-options autonomous-system 64500 ## Our AS.
+set routing-options router-id 10.255.0.3 ## Any address that is unique among the routers it talks to.
+set routing-options static route 192.0.2.0/24 discard ## The route that the export policy picks up. Junos has no network statement.
+set policy-options prefix-list OUR-NETS 192.0.2.0/24 ## Our own block.
+set policy-options community USE-LAST members 64510:80 ## What P1 calls “use this last”.
+set policy-options policy-statement TO-P1 term ours from protocol static ## Only our own static route,
+set policy-options policy-statement TO-P1 term ours from prefix-list OUR-NETS ## and only if it is on the list.
+set policy-options policy-statement TO-P1 term ours then community add USE-LAST ## “add” keeps other communities. “set” would replace them.
+set policy-options policy-statement TO-P1 term ours then accept ## Sends it.
+set policy-options policy-statement TO-P1 term rest then reject ## You need this line. Without it, the BGP default takes over and sends every active BGP route.
+set policy-options policy-statement FROM-P1 term us from route-filter 192.0.2.0/24 orlonger ## Our own block and everything in it,
+set policy-options policy-statement FROM-P1 term us then reject ## refused, whoever sends it.
+set policy-options policy-statement FROM-P1 term usual from route-filter 0.0.0.0/0 upto /24 ## Everything else, up to a /24.
+set policy-options policy-statement FROM-P1 term usual then accept ## Accepted.
+set policy-options policy-statement FROM-P1 term rest then reject ## Longer routes would otherwise pass by default.
+set protocols bgp group P1 type external ## An eBGP group.
+set protocols bgp group P1 peer-as 64510 ## P1’s AS.
+set protocols bgp group P1 import FROM-P1 ## What we accept.
+set protocols bgp group P1 export TO-P1 ## What we send.
+set protocols bgp group P1 neighbor 10.0.5.1 ## P1’s address.
+note: Junos sends communities without being asked, so there is no send-community here. Remove what shouldn’t leave in the export policy.
+note: Without any policy, Junos accepts everything and sends all active BGP routes. From release 20.3, defaults ebgp no-policy under protocols bgp can change that, separately for receive and advertise.
+verify: show route advertising-protocol bgp 10.0.5.1 ## Exactly one route.
+verify: show route receive-protocol bgp 10.0.5.1 ## What P1 sent, before your import policy changed it.
+== eos
+ip route 192.0.2.0/24 Null0 ## Keeps the /24 in the routing table for the network statement.
+ip prefix-list OUR-NETS seq 5 permit 192.0.2.0/24 ## Our own block, exactly.
+ip prefix-list FROM-P1 seq 5 deny 192.0.2.0/24 le 32 ## Nobody else should tell us how to reach our own network.
+ip prefix-list FROM-P1 seq 10 permit 0.0.0.0/0 le 24 ## Everything else, up to a /24.
+route-map TO-P1 permit 10
+   match ip address prefix-list OUR-NETS ## Routes from P2 don’t match and meet the invisible deny.
+   set community 64510:80 ## Asks P1 to use this line last. Replaces what was there, unless you add “additive”.
+router bgp 64500
+   router-id 10.255.0.3 ## Any address that is unique among the routers it talks to.
+   neighbor 10.0.5.1 remote-as 64510 ## P1.
+   neighbor 10.0.5.1 send-community ## Off by default, as on IOS.
+   bgp missing-policy direction in action deny ## A session without an inbound policy accepts nothing. The default is to permit.
+   bgp missing-policy direction out action deny ## The same for what we send. This alone would have prevented the leak.
+   address-family ipv4
+      network 192.0.2.0/24 ## Puts our block into BGP.
+      neighbor 10.0.5.1 activate ## Exchanges IPv4 routes with P1.
+      neighbor 10.0.5.1 prefix-list FROM-P1 in ## What we accept.
+      neighbor 10.0.5.1 route-map TO-P1 out ## What we send.
+note: Check in your release whether a prefix list alone counts as a policy for bgp missing-policy. If routes from P1 disappear, use a route map inbound as well.
+verify: show bgp neighbors 10.0.5.1 advertised-routes ## Exactly one route.
+verify: show bgp neighbors 10.0.5.1 received-routes ## What P1 sent, before the filter. EOS keeps this without any extra line.
