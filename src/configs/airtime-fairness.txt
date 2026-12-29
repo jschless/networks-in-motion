@@ -1,0 +1,18 @@
+title: Share airtime between networks
+intro: On this controller, airtime fairness divides an AP’s sending time between networks. Here the staff network gets four times the share of the guest network on 5 GHz. The policy profiles STAFF and GUEST and the RF profile already exist.
+== ios
+wireless profile airtime-fairness ATF-STAFF 1 ##! A policy with a name and a number.
+ weight 80 ##! A share relative to the other policies.
+wireless profile airtime-fairness ATF-GUEST 2 ##! The second policy.
+ weight 20 ##! 20 out of 100, when both networks are busy.
+wireless profile policy STAFF ##! The policy profile that the staff network uses.
+ dot11 5ghz airtime-fairness ATF-STAFF ## Applies to this band only. 2.4 GHz has its own line.
+wireless profile policy GUEST ##! The policy profile that the guest network uses.
+ dot11 5ghz airtime-fairness ATF-GUEST ## The smaller share.
+ap dot11 5ghz rf-profile OFFICE-5G ##! The mode is set for each RF profile.
+ airtime-fairness mode enforce-policy ##! Makes the shares count. The other choice, monitor, only measures. Start with that.
+note: It covers what the AP sends. Uploads from clients still take their turns by contention.
+note: Not every AP model supports it. Check the feature list for your model and release before you plan with it.
+verify: show ap dot11 5ghz airtime-fairness ## The mode and the policies on the 5 GHz radios.
+== junos none: Juniper Mist has no command line for this. Look for airtime fairness among the WLAN settings in the dashboard.
+== eos none: Arista access points are managed in CloudVision CUE. Check its guide for your release: a setting that divides airtime between networks may not exist there.

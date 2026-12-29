@@ -1,0 +1,19 @@
+title: Turn off low data rates
+intro: The rates belong to an RF profile. An RF tag points to the profile, and each AP carries a tag. OFFICE-5G leaves 12 Mb/s as the lowest rate on 5 GHz.
+== ios
+ap dot11 5ghz rf-profile OFFICE-5G ##! A set of radio settings for 5 GHz. 2.4 GHz has a profile of its own.
+ rate RATE_6M disable ##! Nobody may use 6 Mb/s in this cell any more, neither the AP nor a client.
+ rate RATE_9M disable ##! The same for 9.
+ rate RATE_12M mandatory ##! Every client must support it. As the lowest mandatory rate, it is also what beacons use now.
+ rate RATE_18M supported ##! Clients may use it, but don’t have to.
+ rate RATE_24M supported ##! Supported and not mandatory, so that a client only needs 12.
+ channel chan-width 40 ##! Two channels joined. Use 20 where many APs hear each other.
+ no shutdown ##! A new profile has no effect until you enable it.
+wireless tag rf OFFICE ##! A tag groups one profile for each band.
+ 5ghz-rf-policy OFFICE-5G ##! The profile from above.
+ap 0200.0000.a136 ##! One AP, named by its Ethernet MAC address.
+ rf-tag OFFICE ##! Changing a tag makes the AP reconnect to the controller, so its clients drop. Pick a quiet moment.
+note: Change one floor first and watch for devices that disappear. A client that needs 6 Mb/s gives no useful error. It just doesn’t join.
+verify: show ap dot11 5ghz load-info ## Channel utilization and clients for each AP. Compare the numbers from before and after, at the same time of day.
+== junos none: Juniper Mist is managed from the cloud. The data rates are a setting of each WLAN, with choices such as Compatible, No Legacy, High Density and Custom. High Density turns off everything below 24 Mb/s. Check in the dashboard which rates your choice really uses.
+== eos none: Arista access points are managed in CloudVision CUE. The SSID settings have a minimum rate for multicast, broadcast and management frames, and another one for unicast.
