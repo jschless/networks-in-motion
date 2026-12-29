@@ -1,0 +1,61 @@
+title: Queues on a WAN port with a shaper
+intro: R1 has a 100 Mb/s service on a 1 Gb/s port. The shaper moves the queue into R1, and inside it voice goes first, up to 20%. Marks are already set at the edge.
+== ios
+class-map match-any QOS-VOICE
+ match dscp ef ## The sound of calls. Nothing else should carry this mark.
+class-map match-any QOS-APP
+ match dscp af31 af32 af33 ## One class, three drop precedences. They share a queue.
+policy-map QOS-QUEUES
+ class QOS-VOICE
+  priority percent 20 ## Served first, and limited to 20% while the link is full. In a nested policy, that is 20% of the shaped rate.
+ class QOS-APP
+  bandwidth percent 40 ## A minimum, not a maximum. The class may take more while others need less.
+  random-detect dscp-based ## WRED. AF33 is dropped before AF31. Look at the default thresholds before you rely on them.
+ class class-default
+  fair-queue ## Every connection gets its own small queue, so that one backup can’t block the rest.
+policy-map QOS-WAN
+ class class-default
+  shape average 100000000 ## In bits per second. Everything together leaves at the contract rate.
+  service-policy QOS-QUEUES ## The queues live inside the shaper. Without this line, there is one queue for all.
+interface GigabitEthernet0/0/1
+ service-policy output QOS-WAN ## Queues work on the way out only.
+note: Routing protocols on IOS mark their own packets CS6 and get some protection inside the router. On a very full link, give CS6 a small class of its own.
+verify: show policy-map interface GigabitEthernet0/0/1 output ## Packets in every class, and drops. In the voice class, “b/w exceed drops” must stay at 0.
+verify: show policy-map interface GigabitEthernet0/0/1 output class QOS-VOICE ## 0 packets during a call means that the mark is missing.
+== junos
+set class-of-service classifiers dscp QOS-IN import default ## Start from the default table. It puts EF into the class expedited-forwarding.
+set class-of-service classifiers dscp QOS-IN forwarding-class assured-forwarding loss-priority low code-points af31 ## The default table doesn’t treat every AF value as assured forwarding, so name the ones you use.
+set class-of-service interfaces ge-0/0/0 unit 0 classifiers dscp QOS-IN ## On the inside port, where traffic comes in. A classifier that isn’t attached does nothing.
+set class-of-service schedulers QOS-VOICE priority strict-high ## Always served first. Junos doesn’t limit it by itself.
+set class-of-service schedulers QOS-VOICE shaping-rate percent 20 ## The limit. Excess waits here, where IOS drops it. Some platforms want a policer or a transmit rate instead.
+set class-of-service schedulers QOS-APP transmit-rate percent 40 ## The guaranteed share.
+set class-of-service schedulers QOS-REST transmit-rate percent 35 ## For everything unmarked.
+set class-of-service schedulers QOS-CONTROL transmit-rate percent 5 ## For routing protocols. Your own map replaces the default one, so don’t forget this class.
+set class-of-service scheduler-maps QOS-WAN forwarding-class expedited-forwarding scheduler QOS-VOICE ## The map ties classes to schedulers.
+set class-of-service scheduler-maps QOS-WAN forwarding-class assured-forwarding scheduler QOS-APP ## The application.
+set class-of-service scheduler-maps QOS-WAN forwarding-class best-effort scheduler QOS-REST ## The rest.
+set class-of-service scheduler-maps QOS-WAN forwarding-class network-control scheduler QOS-CONTROL ## Routing.
+set class-of-service interfaces ge-0/0/1 scheduler-map QOS-WAN ## On the WAN port, for traffic going out.
+set class-of-service interfaces ge-0/0/1 shaping-rate 100m ##! The contract rate for the whole port. The percentages above count from it.
+note: Junos separates the steps. A classifier turns the mark into a forwarding class, and a scheduler treats the class. The mark in the packet isn’t changed, unless you add a rewrite rule.
+note: By default, only best effort and network control have a scheduler. EF gets a queue without resources until you write one.
+verify: show interfaces queue ge-0/0/1 ## Packets and drops per queue. EF should count during a call.
+verify: show class-of-service interface ge-0/0/1 ## The scheduler map and the shaping rate in use.
+== eos
+interface Ethernet1
+   no switchport ## The inside port is routed.
+   qos trust dscp ## Already the default on a routed port. A switched port trusts CoS instead.
+interface Ethernet2
+   no switchport ## The WAN port.
+   shape rate 100000 kbps ## The contract rate for the whole port.
+   tx-queue 5 ## The queue for traffic class 5, where the default map puts EF.
+      priority strict ## Served before all round-robin queues. It is the default, and written here so that nobody has to guess.
+      shape rate 20 percent ## The limit. Excess waits and doesn’t get dropped at once.
+   tx-queue 3 ## The queue for traffic class 3, where the default map puts AF31.
+      no priority ## Weighted instead of strict. On several platforms, all lower queues become weighted with it.
+      bandwidth percent 40 ## Its share among the weighted queues.
+note: Arista switches have a fixed set of queues, and all of them are strict by default. So a busy queue 3 can starve the unmarked traffic below it until you change that.
+note: Queue numbers, limits and shaping differ between switch chips. Check the maps on your platform first.
+verify: show qos maps ## Which DSCP goes to which traffic class, and which queue serves it.
+verify: show qos interfaces Ethernet2 ## Trust mode, and the priority, bandwidth and shape rate of each queue.
+verify: show interfaces Ethernet2 counters queue ## Packets and drops per queue.

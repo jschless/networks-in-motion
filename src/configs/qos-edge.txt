@@ -1,0 +1,60 @@
+title: Marking at the edge
+intro: The switch or router nearest to the sender decides. Voice is UDP from the voice VLAN, 10.0.20.0/24, to the usual voice ports, and gets EF for up to 128 kb/s. Everything else is set to 0, whatever it claims.
+== ios
+ip access-list extended QOS-RTP
+ 10 permit udp 10.0.20.0 0.0.0.255 any range 16384 32767 ## The port range that Cisco phones use for sound. Check your phones.
+class-map match-any QOS-RTP
+ match access-group name QOS-RTP ## Permit means “in this class”.
+policy-map QOS-EDGE
+ class QOS-RTP
+  set dscp ef ## The switch writes the mark. What the phone wrote doesn’t matter.
+  police cir 128000 bc 8000 conform-action transmit exceed-action drop ## Enough for one G.711 call at 87.2 kb/s. A PC that pretends to be a phone gets no more than that. The burst is in bytes.
+ class class-default
+  set dscp default ## Resets every other mark to 0. Add classes above it for the applications you care about.
+interface GigabitEthernet1/0/1
+ switchport mode access ## A normal user port.
+ switchport access vlan 10 ## For the PC, untagged.
+ switchport voice vlan 20 ## For the phone, tagged.
+ service-policy input QOS-EDGE ## On the way in. After this port, everyone can trust the DSCP.
+note: IOS XE on Catalyst switches keeps incoming marks unless a policy changes them. So a port without this policy trusts everybody.
+verify: show policy-map interface GigabitEthernet1/0/1 input ## The voice class counts during a call. Exceeded packets mean a second call or a cheat.
+== junos
+set firewall policer QOS-CALL if-exceeding bandwidth-limit 128k ## Enough for one G.711 call, if you apply the filter per phone. Raise it for a VLAN full of phones.
+set firewall policer QOS-CALL if-exceeding burst-size-limit 8k ## In bytes.
+set firewall policer QOS-CALL then discard ## Drops the excess.
+set firewall family inet filter QOS-EDGE term VOICE from source-address 10.0.20.0/24 ## The voice VLAN.
+set firewall family inet filter QOS-EDGE term VOICE from protocol udp ## Voice runs on UDP.
+set firewall family inet filter QOS-EDGE term VOICE from destination-port 16384-32767 ## The usual voice ports.
+set firewall family inet filter QOS-EDGE term VOICE then policer QOS-CALL ## The limit from above.
+set firewall family inet filter QOS-EDGE term VOICE then forwarding-class expedited-forwarding ## Picks the class. This doesn’t change the packet yet.
+set firewall family inet filter QOS-EDGE term VOICE then loss-priority low ## Drop these last.
+set firewall family inet filter QOS-EDGE term VOICE then accept ## Without a final accept, a filter can drop what you meant to mark.
+set firewall family inet filter QOS-EDGE term REST then forwarding-class best-effort ## Everything else, whatever its mark says.
+set firewall family inet filter QOS-EDGE term REST then loss-priority low ## Normal drop behavior.
+set firewall family inet filter QOS-EDGE term REST then accept ## A Junos filter ends with a hidden discard, so this term is needed.
+set interfaces ge-0/0/0 unit 20 vlan-id 20 ## The voice VLAN on a routed port.
+set interfaces ge-0/0/0 vlan-tagging ## Allows VLAN tags on the port.
+set interfaces ge-0/0/0 unit 20 family inet filter input QOS-EDGE ## On the way in. Do the same on every user VLAN.
+set class-of-service interfaces ge-0/0/1 unit 0 rewrite-rules dscp default ## Writes the DSCP of the class into packets that leave here: EF for voice, 0 for the rest. Rewrite rules are normally off.
+note: This marks at the first routed port. An EX switch can do it on the access port with family ethernet-switching, where the filter’s match names differ.
+note: The default rewrite rule has one value per class and loss priority. If you use AF31, write your own rule, or it leaves with another AF value.
+verify: show firewall filter QOS-EDGE ## The policer’s counter shows dropped packets.
+verify: show class-of-service interface ge-0/0/1 ## The rewrite rule should be listed.
+== eos
+ip access-list QOS-RTP
+   10 permit udp 10.0.20.0/24 any range 16384 32767 ## The voice VLAN and the usual voice ports.
+class-map type qos match-any QOS-RTP
+   match ip access-group QOS-RTP ## Permit means “in this class”.
+policy-map type quality-of-service QOS-EDGE
+   class QOS-RTP
+      set dscp ef ## The switch writes the mark.
+      set traffic-class 5 ## Picks the queue in this switch. It is a separate decision from the mark.
+      police rate 128 kbps burst-size 8 kbytes ## Enough for one G.711 call. The excess is dropped.
+   class class-default
+      set dscp 0 ## Resets every other mark.
+      set traffic-class 1 ## The class for ordinary traffic in the default map. Check yours with show qos maps.
+interface Ethernet1
+   service-policy type qos input QOS-EDGE ## On the user port, on the way in.
+note: The port also needs its VLANs for the phone and the PC. They are left out here.
+note: How low a policer rate can go depends on the switch chip.
+verify: show policy-map interface Ethernet1 ## Whether the policy is installed. Some releases want the type as well.
