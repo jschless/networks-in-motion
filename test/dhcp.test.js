@@ -67,7 +67,7 @@ test('packets', { skip: T.missing }, () => {
   runs.forEach(m => m.ev.forEach(e => e.pkt && put(e.pkt))); leases.forEach(m => m.ex.slice(0, 25).forEach(x => x.legs.forEach(l => put(l.pkt))));
   const list = [...seen.values()]; T.wellFormed(list); assert.ok(list.every(p => p.bytes.length >= 60));
   /* One fault is a duplicate address, so Wireshark is right to report it. */
-  const text = T.judge(list, { allow: ['Duplicate IP address configured'] }).toLowerCase(), has = re => assert.match(text, re);
+  const text = T.judge(list, { allow: ['Duplicate IP address configured'] }).toLowerCase(), has = T.has(text);
   for (const [n] of [[1], [2], [3], [4], [5], [6]]) has(new RegExp(`option: \\(53\\)[^\\n]*\\n\\s+length: 1\\n\\s+dhcp: [a-z]+ \\(${n}\\)`));
   has(/hops: 1\b/); has(/transaction id: 0x3d1e5a01/); has(/bootp flags: 0x8000/); has(/relay agent ip address: 10\.0\.10\.1\b/); has(/relay agent ip address: 10\.0\.11\.1\b/);
   has(/client ip address: 10\.0\.10\.21/); has(/your \(client\) ip address: 10\.0\.10\.21/); has(/client mac address: 02:00:00:00:00:0a/);

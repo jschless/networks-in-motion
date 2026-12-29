@@ -60,6 +60,6 @@ test('packets', { skip: T.missing }, () => {
   for (const m of runs) for (const x of m.log) for (let k = 0; k < x.hops; k++) put(P.logged(x, k));
   const list = [...seen.values()]; T.wellFormed(list);
   /* The same DNS packet is captured on each cable it crosses, which Wireshark reports as a retransmission. */
-  const text = T.judge(list, { allow: ['DNS query retransmission', 'DNS response retransmission'] }), has = re => assert.match(text, re);
+  const text = T.judge(list, { allow: ['DNS query retransmission', 'DNS response retransmission'] }), has = T.has(text);
   has(/Type: 3 [\s\S]{0,80}Code: 13 /); has(/Protocol: OSPF[^\n]*\(89\)/); has(/Fragment Offset: 1480/i); has(/Option: \(53\)[^\n]*Offer|DHCP: Offer \(2\)/i); has(/Relay agent IP address: 10\.0\.10\.1\b/); has(/updates\.example\.com: type A[\s\S]{0,40}addr 203\.0\.113\.80/); has(/Hello Interval \[sec\]: 10\b/);
 });

@@ -56,7 +56,7 @@ test('packets', { skip: T.missing }, () => {
   for (const m of caches) m.ev.filter(e => ['data', 'template', 'flow'].includes(e.kind)).forEach(e => put(P.flow(e, e.ok)));
   const list = [...seen.values()]; T.wellFormed(list);
   /* The list mixes separate captures from one exporter, so the export sequence jumps between them. */
-  const text = T.judge(list, { allow: ['Unexpected flow sequence'] }).toLowerCase(), has = re => assert.match(text, re);
+  const text = T.judge(list, { allow: ['Unexpected flow sequence'] }).toLowerCase(), has = T.has(text);
   has(/leap indicator: unknown \(clock unsynchronized\) \(3\)/); has(/reference id: 192\.0\.2\.123/); has(/transmit timestamp: mar  3, 2026 10:00:10\.040000000 utc/); has(/origin timestamp: mar  3, 2026 10:00:10\.040000000 utc/); has(/key id: 00000001/);
   has(/facility: local7.*\(23\)/); has(/level: err.*\(3\)/); has(/level: notice.*\(5\)/);
   has(/community: watch-ro/); has(/data: snmpv2-trap/); has(/data: informrequest/); has(/data: get-request/); has(/1\.3\.6\.1\.6\.3\.1\.1\.5\.3/); has(/1\.3\.6\.1\.2\.1\.31\.1\.1\.1\.10\.2/); has(/counter64/); has(/counter32/);

@@ -1,0 +1,12 @@
+name: check
+on:
+  push: { branches-ignore: [main] }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tshark
+      - run: node --test test/*.test.js
+      - run: python3 build.py

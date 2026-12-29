@@ -51,7 +51,7 @@ test('packets', { skip: T.missing }, () => {
   for (const fault of FAULTS) for (const track of TRACKS) { const m = S.float({ fault, track }); m.bfd.forEach(b => put(P.bfd(b))); m.probes.filter(p => p.sent).forEach(p => { put(P.probe(p)); if (p.ok) put(P.probe(p, true)); }); m.pings.forEach(p => { put(P.ping(p, 0)); put(P.ping(p, 1)); }); }
   const all = [...seen.values()]; T.wellFormed(all);
   /* The figures cover separate networks in one capture: proxy ARP answers for addresses that other frames show elsewhere. */
-  const text = T.judge(all, { allow: ['Duplicate IP address configured'] }).toLowerCase(), has = re => assert.match(text, re);
+  const text = T.judge(all, { allow: ['Duplicate IP address configured'] }).toLowerCase(), has = T.has(text);
   has(/destination port: 3784[\s\S]*?bfd control[\s\S]*?message length: 24\b[\s\S]*?my discriminator: 0x0*1\b[\s\S]*?your discriminator: 0x0*7\b[\s\S]*?300 ?ms/);
   has(/session state: up \(0x3\)/); has(/session state: down \(0x1\)/); has(/control detection time expired \(0x01\)/); has(/your discriminator: 0x0+\b/); has(/1000 ?ms/);
   has(/target ip address: 10\.0\.9\.11/); has(/sender mac address: [^\n]*02:00:00:00:12:02[^\n]*\n\s*sender ip address: 10\.0\.9\.10/); has(/type: 0 \(echo \(ping\) reply\)/); has(/destination address: 10\.0\.99\.1|destination: 10\.0\.99\.1/);
