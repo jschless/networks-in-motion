@@ -1,0 +1,28 @@
+title: The hub, in named mode
+intro: This is HQ1 from the second figure. Gi0/1 leads to DC, Gi0/2 to HQ2, Gi0/3 to S1 and Gi0/4 to S2. Named mode keeps everything about EIGRP in one place and uses wide metrics.
+== ios
+router eigrp CAMPUS
+ address-family ipv4 unicast autonomous-system 100
+  eigrp router-id 10.255.0.1 ## Set it by hand. A router ignores external routes that carry its own ID, so two routers with one ID lose routes without a word.
+  network 10.0.0.0 ## Turns EIGRP on for every interface with an address in 10.0.0.0/8, and advertises those subnets.
+  af-interface GigabitEthernet0/0 ## Settings for one interface. This one faces the users.
+   passive-interface ## Advertises the subnet but sends no Hellos, so nobody on this VLAN can become a neighbor.
+  exit-af-interface ## Back to the address family.
+  af-interface GigabitEthernet0/2 ## The link to HQ2.
+   authentication mode hmac-sha-256 0 Example-only-7 ## Signs every packet. HQ2 needs the same line. Only named mode has SHA-256. Classic mode offers MD5 with a key chain.
+  exit-af-interface ## Back to the address family.
+  af-interface GigabitEthernet0/4 ## The link to S2. Repeat this block for Gi0/3.
+   summary-address 10.0.0.0 255.0.0.0 ## S2 gets this one route instead of all the parts. It also adds a route to Null0 on HQ1, with distance 5.
+  exit-af-interface ## Back to the address family.
+  topology base ## Settings that affect route choice are kept here.
+   variance 2 ## Lets feasible successors carry traffic if their metric is below twice the best. The default is 1.
+   maximum-paths 4 ## Four is the default. It limits what variance can add.
+  exit-af-topology ## Back to the address family.
+ exit-address-family ## Done.
+note: The process name is local. The number after autonomous-system is what must match the neighbors.
+note: Don’t change the active timer to cure stuck routes. Make the branches stubs instead.
+verify: show ip eigrp neighbors detail ## Each branch should be listed as a stub, with a line that says queries are suppressed. A queue count that stays above 0 means that packets aren’t acknowledged.
+verify: show ip eigrp topology all-links ## Every path, with the total and then the reported distance. Without all-links, you see only successors and feasible successors.
+verify: show ip eigrp topology active ## Should be empty. If a route stays here, the r marks the neighbor that hasn’t replied.
+== junos none: Junos has no EIGRP. OSPF does this job on a mixed network. An area gives you the boundary, and the border router summarizes with an area range. OSPF doesn’t share load over unequal paths, whatever the setting.
+== eos none: EOS has no EIGRP. Use OSPF or IS-IS toward a Cisco core, or let a Cisco router run EIGRP and OSPF and redistribute between them.

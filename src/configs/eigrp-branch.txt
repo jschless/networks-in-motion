@@ -1,0 +1,22 @@
+title: A branch as a stub, in classic mode
+intro: This is S2 from the second figure. X is a small router behind it with the networks 10.1.3.0/24 and 10.1.30.0/24. Classic mode still works everywhere, and it can be a neighbor of a router in named mode.
+== ios
+interface GigabitEthernet0/1
+ delay 10 ## In tens of microseconds, so this is 100 µs. The cleanest way to make EIGRP prefer or avoid a link. It changes nothing about the traffic itself.
+ip prefix-list BEHIND-S2 seq 5 permit 10.1.3.0/24 ## The link to X.
+ip prefix-list BEHIND-S2 seq 10 permit 10.1.30.0/24 ## The users behind X.
+route-map LEAK-X permit 10
+ match ip address prefix-list BEHIND-S2 ## Everything else that S2 has learned stays private.
+router eigrp 100
+ eigrp router-id 10.255.0.12 ## Unique in the whole network.
+ network 10.1.0.0 0.0.255.255 ## A wildcard mask, as in OSPF. It decides which interfaces take part.
+ no auto-summary ## The default since IOS 15. On older releases, EIGRP summarized to the classful network by itself, which breaks a network that is split in two.
+ passive-interface GigabitEthernet0/0 ## The user network. Advertised, but without Hellos.
+ eigrp stub connected summary leak-map LEAK-X ## HQ1 stops querying S2. Without the leak map, HQ1 would lose X’s networks, because S2 only learned them.
+note: Adding or changing the stub line resets the adjacencies of this router. Do it in a maintenance window.
+note: A branch with two routers needs care. If both are stubs, neither passes the other’s routes on, so one can’t be the way out when the other loses its uplink. A leak map between the two fixes that.
+verify: show ip protocols ## Lists the stub setting, the K values and the networks.
+verify: show ip eigrp neighbors ## Two neighbors, HQ1 and X. If one is missing, compare the AS number first, because a mismatch leaves no log entry.
+verify: show ip route eigrp ## The summary 10.0.0.0/8 from HQ1 and X’s user network. A stub still learns routes as usual.
+== junos none: Junos has no EIGRP and no stub of this kind. In OSPF, put the branches in a totally stubby area. They then hold one default route, and a failure elsewhere doesn’t reach them. A leaf OSPF router can also set overload, so that nobody sends traffic through it.
+== eos none: EOS has no EIGRP. The same OSPF design works: an area configured as stub no-summary for the branches, and max-metric router-lsa on a branch that should never carry traffic for others.

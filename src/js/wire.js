@@ -25,7 +25,7 @@
 
   /* Ethernet II, with an 802.1Q tag when the frame is on a trunk. */
   function ether(p, { smac, dmac, tag, pcp = 0 }, type, name) {    p.layer('Ethernet II', `${smac} → ${dmac}`);
-    p.f('Destination', dmac, mac(dmac), dmac === 'ff:ff:ff:ff:ff:ff' ? 'Broadcast. Every switch floods this through the whole VLAN.' : dmac.startsWith('01:00:5e') ? 'A multicast MAC built from the IP group address, so switches deliver it to every port in the VLAN.' : 'The next hop’s MAC address, not the final destination’s. It is rewritten at every router.');
+    p.f('Destination', dmac, mac(dmac), dmac === 'ff:ff:ff:ff:ff:ff' ? 'Broadcast. Every switch floods this through the whole VLAN.' : dmac.startsWith('01:00:5e') ? dmac.startsWith('01:00:5e:00:00:') ? 'A multicast MAC built from the IP group address. Switches send groups in 224.0.0.x to every port in the VLAN, even with IGMP snooping.' : 'A multicast MAC built from the IP group address. A switch with IGMP snooping sends it only to ports that asked, and any other switch to every port in the VLAN.' : 'The next hop’s MAC address, not the final destination’s. It is rewritten at every router.');
     p.f('Source', smac, mac(smac), 'The interface that sent this frame on this link.');
     if (tag) {
       p.layer('802.1Q tag', `VLAN ${tag}`, true);
