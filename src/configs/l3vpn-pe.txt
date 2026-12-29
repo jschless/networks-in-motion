@@ -1,0 +1,73 @@
+title: A PE with one customer
+intro: This is PE1 from the first figure, with customer A. Customer B gets the same lines with its own name, numbers and port. The core interfaces, OSPF and LDP are in the chapter “MPLS and LDP”.
+== ios
+vrf definition CUST-A
+ rd 65000:10 ## Makes A’s prefixes unique in BGP. It decides nothing about who gets them.
+ address-family ipv4
+  route-target export 65000:10 ## Goes along with every route that leaves this VRF.
+  route-target import 65000:10 ## Takes every VPN route that carries this value.
+interface GigabitEthernet0/0
+ vrf forwarding CUST-A ## Before the address. This line removes any address that is already there.
+ ip address 10.9.1.1 255.255.255.252 ## The link to A1. Customer B may use the same one.
+router bgp 65000
+ neighbor 10.255.0.4 remote-as 65000 ## PE2, or a route reflector.
+ neighbor 10.255.0.4 update-source Loopback0 ## The loopback becomes the next hop of the VPN routes, and it needs a label path.
+ address-family vpnv4
+  neighbor 10.255.0.4 activate ## Exchanges VPN routes.
+  neighbor 10.255.0.4 send-community extended ## Carries the route targets. IOS adds this line itself when you activate the neighbor.
+ address-family ipv4 vrf CUST-A
+  neighbor 10.9.1.2 remote-as 65011 ## A1, by eBGP, inside the VRF.
+  neighbor 10.9.1.2 activate ## Routes from A1 go straight into BGP, so nothing is redistributed.
+  neighbor 10.9.1.2 as-override ## Only needed if the customer uses one AS number at several sites.
+note: For a site with two links, add neighbor 10.9.1.2 soo 65000:1 with the same value on both links.
+note: No next hop self is needed. A PE always sets itself as the next hop of the VPN routes that it makes.
+verify: show vrf detail CUST-A ## The interfaces, the distinguisher, and the targets for import and export.
+verify: show bgp vpnv4 unicast all labels ## Routes from PE2 should show an out label. A route that no VRF imports isn’t listed at all.
+verify: show ip route vrf CUST-A ## The far site as B, with distance 200 and PE2’s loopback as the next hop.
+verify: show ip cef vrf CUST-A 10.2.0.0 ## Should end with two labels. With one, the transport label is missing, unless the PEs are direct neighbors.
+== junos
+set routing-instances CUST-A instance-type vrf ## An instance that can take part in an L3VPN.
+set routing-instances CUST-A interface ge-0/0/0.0 ## Assigns the port. The address stays with the interface.
+set routing-instances CUST-A route-distinguisher 65000:10 ## The same job as on IOS.
+set routing-instances CUST-A vrf-target target:65000:10 ## Import and export in one line. Use vrf-import and vrf-export policies when they differ.
+set routing-instances CUST-A vrf-table-label ## One label for the whole VRF. Junos then looks up the address too, and can answer for the PE’s own link addresses.
+set routing-instances CUST-A protocols bgp group CE type external ## The session to A1.
+set routing-instances CUST-A protocols bgp group CE peer-as 65011 ## A1’s AS number.
+set routing-instances CUST-A protocols bgp group CE neighbor 10.9.1.2 ## A1’s address.
+set routing-instances CUST-A protocols bgp group CE as-override ## Only needed if the customer uses one AS number at several sites.
+set interfaces ge-0/0/0 unit 0 family inet address 10.9.1.1/30 ## The link to A1.
+set routing-options autonomous-system 65000 ## This router’s AS.
+set protocols bgp group CORE type internal ## PEs and reflectors.
+set protocols bgp group CORE local-address 10.255.0.1 ## The loopback, which becomes the next hop.
+set protocols bgp group CORE family inet-vpn unicast ## VPNv4. Junos sends extended communities without being told.
+set protocols bgp group CORE neighbor 10.255.0.4 ## PE2.
+note: Once you name a family, the session carries only that one. Add family inet unicast if the group also needs ordinary routes.
+verify: show route table CUST-A.inet.0 ## The VRF’s table, with a push of two labels for the far site.
+verify: show route table bgp.l3vpn.0 ## VPN routes that some VRF here imports.
+verify: show route hidden ## A VPN route here often means that its next hop has no label path in inet.3.
+== eos
+service routing protocols model multi-agent ## The routing model that supports VPN routes. On releases where it isn’t the default, the change needs a restart.
+vrf instance CUST-A
+ip routing vrf CUST-A ## Off by default in each new VRF. Without it, the VRF has addresses and doesn’t forward.
+interface Ethernet1
+   no switchport ## A routed port.
+   vrf CUST-A ## Before the address, as on IOS.
+   ip address 10.9.1.1/30 ## The link to A1.
+router bgp 65000
+   neighbor 10.255.0.4 remote-as 65000 ## PE2, or a route reflector.
+   neighbor 10.255.0.4 update-source Loopback0 ## The session runs between loopbacks.
+   neighbor 10.255.0.4 send-community extended ## Not on by default. Without it, routes arrive without targets and nobody imports them.
+   address-family vpn-ipv4
+      neighbor 10.255.0.4 activate ## Exchanges VPN routes.
+      neighbor default encapsulation mpls next-hop-self source-interface Loopback0 ##! Uses MPLS, with the loopback as the next hop. By default, EOS takes the source address of the session.
+   vrf CUST-A
+      rd 65000:10 ## The same job as on IOS.
+      route-target import vpn-ipv4 65000:10 ## The family is part of the line, because EVPN targets are kept apart.
+      route-target export vpn-ipv4 65000:10 ## Goes along with every route that leaves this VRF.
+      neighbor 10.9.1.2 remote-as 65011 ## A1, inside the VRF.
+      address-family ipv4
+         neighbor 10.9.1.2 activate ## Exchanges IPv4 routes with A1.
+note: If the customer uses one AS number at several sites, neighbor 10.9.1.1 allowas-in 1 on the customer’s own EOS routers solves it from their side.
+verify: show bgp vpn-ipv4 ## VPN routes, with their distinguishers.
+verify: show ip route vrf CUST-A ## The far site, with PE2 as the next hop and a label.
+verify: show vrf ## Which interfaces belong to which VRF, and whether routing is on.

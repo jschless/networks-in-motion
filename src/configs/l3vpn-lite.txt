@@ -1,0 +1,57 @@
+title: VRF Lite, without MPLS
+intro: Two VRFs share one cable between two routers. The VLAN tag keeps them apart, and each has its own subinterface and routes.
+== ios
+vrf definition RED
+ address-family ipv4 ## Without this line, the VRF takes no IPv4 addresses. No distinguisher is needed for VRF Lite.
+vrf definition BLUE
+ address-family ipv4 ## The same for the second VRF.
+interface GigabitEthernet0/1.10
+ encapsulation dot1Q 10 ## VLAN 10 carries RED.
+ vrf forwarding RED ## Before the address.
+ ip address 10.10.99.1 255.255.255.252 ## This side of the link in RED.
+interface GigabitEthernet0/1.20
+ encapsulation dot1Q 20 ## VLAN 20 carries BLUE.
+ vrf forwarding BLUE ## Before the address.
+ ip address 10.10.99.1 255.255.255.252 ## The same address again. In another VRF it is no conflict.
+ip route vrf RED 10.2.0.0 255.255.0.0 10.10.99.2 ## A route in RED. The next hop is looked up in RED too.
+router ospf 20 vrf BLUE
+ capability vrf-lite ## Makes this process accept LSAs with the DN bit, which it gets if BLUE’s neighbor is a provider’s PE.
+ network 10.10.99.0 0.0.0.3 area 0 ## OSPF on BLUE’s link only. Each VRF has its own process.
+verify: show vrf ## Every interface beside the VRF it should be in.
+verify: show ip route vrf RED ## Must not show anything from BLUE.
+verify: ping vrf RED 10.10.99.2 ## Without “vrf RED” the ping uses the global table.
+== junos
+set interfaces ge-0/0/1 vlan-tagging ## Several VLANs on one port.
+set interfaces ge-0/0/1 unit 10 vlan-id 10 ## VLAN 10 carries RED.
+set interfaces ge-0/0/1 unit 10 family inet address 10.10.99.1/30 ## This side of the link in RED.
+set interfaces ge-0/0/1 unit 20 vlan-id 20 ## VLAN 20 carries BLUE.
+set interfaces ge-0/0/1 unit 20 family inet address 10.10.99.1/30 ## The same address again, in the other VRF.
+set routing-instances RED instance-type virtual-router ## A routing table without VPN routes. It needs no distinguisher and no target.
+set routing-instances RED interface ge-0/0/1.10 ## Puts the subinterface into RED.
+set routing-instances RED routing-options static route 10.2.0.0/16 next-hop 10.10.99.2 ## A route in RED.
+set routing-instances BLUE instance-type virtual-router ## The second table.
+set routing-instances BLUE interface ge-0/0/1.20 ## Puts the subinterface into BLUE.
+set routing-instances BLUE protocols ospf area 0.0.0.0 interface ge-0/0/1.20 ## OSPF inside BLUE.
+verify: show route table RED.inet.0 ## Must not show anything from BLUE.
+verify: ping 10.10.99.2 routing-instance RED ## Without the instance, the ping uses the main table.
+== eos
+vrf instance RED
+vrf instance BLUE
+ip routing vrf RED ## Routing is off by default in each new VRF.
+ip routing vrf BLUE ## The same for the second VRF.
+interface Ethernet2
+   no switchport ## Needed for subinterfaces.
+interface Ethernet2.10
+   encapsulation dot1q vlan 10 ## VLAN 10 carries RED.
+   vrf RED ## Before the address.
+   ip address 10.10.99.1/30 ## This side of the link in RED.
+interface Ethernet2.20
+   encapsulation dot1q vlan 20 ## VLAN 20 carries BLUE.
+   vrf BLUE ## Before the address.
+   ip address 10.10.99.1/30 ## The same address again, in the other VRF.
+ip route vrf RED 10.2.0.0/16 10.10.99.2 ## A route in RED.
+router ospf 20 vrf BLUE
+   network 10.10.99.0/30 area 0.0.0.0 ## OSPF on BLUE’s link only.
+verify: show vrf ## Every interface beside the VRF it should be in, and whether routing is on.
+verify: show ip route vrf RED ## Must not show anything from BLUE.
+verify: ping vrf RED 10.10.99.2 ## Without “vrf RED” the ping uses the default VRF.
