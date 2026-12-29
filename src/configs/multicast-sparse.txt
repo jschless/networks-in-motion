@@ -1,0 +1,59 @@
+title: PIM sparse mode with a static RP, ready for SSM
+intro: This is R5 from the first figure, with receiver B on its first port. Every router gets the same RP line and PIM on every link that unicast might use. On R1, the port toward the source needs PIM as well.
+== ios
+ip multicast-routing distributed ## Off by default. Without it, the interface commands below do nothing useful. Catalyst switches use the command without “distributed”.
+ip pim rp-address 10.255.0.2 ## The RP for all groups. It must be the same on every router, R2 included, and every router needs a route to it.
+ip pim ssm default ## Treats 232.0.0.0/8 as SSM, so those groups never use the RP. Off by default on IOS XE.
+interface GigabitEthernet0/0
+ ip address 10.0.5.1 255.255.255.0 ## B’s network.
+ ip pim sparse-mode ## Also turns on IGMP. PIM is needed here even though no other router is on this port.
+ ip igmp version 3 ## The default is version 2, which can’t name a source. SSM needs version 3.
+interface GigabitEthernet0/1
+ ip address 10.0.35.5 255.255.255.0 ## The link to R3.
+ ip pim sparse-mode ## Both ends need it, or no neighbor appears and no Join leaves.
+interface GigabitEthernet0/2
+ ip address 10.0.56.5 255.255.255.0 ## The link to R6.
+ ip pim sparse-mode ## Turn it on for backup paths too. Otherwise the next unicast change breaks the tree.
+note: IOS XE leaves the shared tree at the first packet. To stay on it, use ip pim spt-threshold infinity on the last-hop router.
+verify: show ip mroute 239.1.1.1 ## The incoming interface should point at the source and the T flag should be set. An incoming interface of Null means no path to the RP.
+verify: show ip rpf 10.0.1.10 ## Which interface and neighbor R5 expects this source from. An RPF neighbor of 0.0.0.0 for a remote source means no PIM neighbor there.
+verify: show ip pim neighbor ## One entry for each PIM router on a link. Compare it with the unicast path.
+verify: show ip pim rp mapping ## Must name the same RP on every router.
+== junos
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.5.1/24 ## B’s network.
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.35.5/24 ## The link to R3.
+set interfaces ge-0/0/2 unit 0 family inet address 10.0.56.5/24 ## The link to R6.
+set protocols pim rp static address 10.255.0.2 ## The RP for all groups. On the RP itself, use rp local address instead.
+set protocols pim interface ge-0/0/0.0 mode sparse ## Sparse is the default mode. PIM also turns on IGMP on this interface.
+set protocols pim interface ge-0/0/1.0 mode sparse ## Junos has no separate command to turn on multicast routing.
+set protocols pim interface ge-0/0/2.0 mode sparse ## Covers the backup path.
+set protocols igmp interface ge-0/0/0.0 version 3 ## The default is version 2, as on IOS XE.
+note: Junos treats 232.0.0.0/8 as SSM without a command. Other ranges go under routing-options multicast ssm-groups.
+note: Junos also moves to the source tree at once. To prevent that, use spt-threshold infinity with a policy that names the groups. Other thresholds aren’t supported.
+verify: show pim join extensive ## The upstream interface and neighbor of each entry, and who joined downstream.
+verify: show multicast rpf 10.0.1.10 ## Which interface a packet from this source must arrive on.
+verify: show pim neighbors ## One entry for each PIM router on a link.
+== eos
+ip routing ## Off by default. Without unicast routes there are no reverse paths.
+router multicast
+   ipv4 ## For IPv4. IPv6 has its own block.
+      routing ## Turns on multicast routing. Off by default.
+router pim sparse-mode
+   ipv4 ## The RP is set separately for IPv4 and IPv6.
+      rp address 10.255.0.2 ##! The RP for all groups. The same on every router.
+interface Ethernet1
+   no switchport ## Makes this a routed port.
+   ip address 10.0.5.1/24 ## B’s network.
+   pim ipv4 sparse-mode ## Also turns on IGMP, with version 3 as the default. IOS XE and Junos start with version 2.
+interface Ethernet2
+   no switchport ## A routed port again.
+   ip address 10.0.35.5/24 ## The link to R3.
+   pim ipv4 sparse-mode ## Both ends need it.
+interface Ethernet3
+   no switchport ## A routed port again.
+   ip address 10.0.56.5/24 ## The link to R6.
+   pim ipv4 sparse-mode ## Covers the backup path.
+note: IGMP version 3 is ready for SSM, but check in your release’s manual how to set the SSM range. This example doesn’t show it.
+verify: show ip mroute ## Look for an (S,G) entry whose incoming interface points at the source.
+verify: show ip pim neighbor ## One entry for each PIM router on a link.
+verify: show ip igmp groups ## The groups that local hosts asked for.

@@ -1,0 +1,97 @@
+title: A route-based IPsec tunnel
+intro: This is R1. R2 has the same lines with the addresses swapped. The first proposal protects IKE, the second one the data. The tunnel is an interface, so routing decides what gets encrypted. The key is an example. Use a long random one, or certificates.
+== ios
+crypto ikev2 proposal IKE-PROP ## The algorithms for IKE itself, IKE_SA_INIT in the figure. IOS XE also has a built-in default proposal, which is used if you configure none.
+ encryption aes-cbc-256 ## Must match a set on R2, with the key length.
+ integrity sha256 ## Protects IKE messages. IOS uses the same algorithm as PRF unless you set one.
+ group 19 ## The Diffie-Hellman group, an elliptic curve of 256 bits.
+crypto ikev2 policy IKE-POL ## Chooses which proposals this router offers.
+ proposal IKE-PROP ## The one from above.
+crypto ikev2 keyring KEYS ## Holds pre-shared keys by peer.
+ peer R2 ## A name for people to read.
+  address 198.51.100.2 ## R2’s address, used to find the key.
+  pre-shared-key EXAMPLE-not-a-real-key ## Identical on R2. It proves identity and doesn’t encrypt anything.
+crypto ikev2 profile IKE-R2 ## Ties identity, key and method together. IKEv2 doesn’t work without a profile.
+ match identity remote address 198.51.100.2 255.255.255.255 ## The identity that R2 sends inside IKE_AUTH. If R2 is behind NAT, it sends its private address, and this line has to match that one.
+ authentication remote pre-share ## How R2 has to prove itself.
+ authentication local pre-share ## How this router does. The two may differ.
+ keyring local KEYS ## Where to find the key.
+crypto ipsec transform-set ESP-GCM esp-gcm 256 ## The algorithm for data. GCM encrypts and authenticates in one step.
+ mode tunnel ## The default. Use transport for GRE over IPsec between the same two routers.
+crypto ipsec profile VTI ## What the tunnel interface refers to.
+ set transform-set ESP-GCM ## The data algorithms.
+ set pfs group19 ## A new Diffie-Hellman exchange for each new pair of data keys. A mismatch shows only at the first rekey, often an hour after everything looked fine.
+ set ikev2-profile IKE-R2 ## Makes this tunnel use IKEv2.
+interface Tunnel0
+ ip address 172.16.0.1 255.255.255.252 ## An address inside the tunnel, for routing.
+ ip mtu 1400 ## Leaves room for every header in the first figure if the path carries 1500 bytes.
+ ip tcp adjust-mss 1360 ## 1400 minus 20 for IP and 20 for TCP. It rewrites the MSS in passing SYNs.
+ tunnel source GigabitEthernet0/1 ## The outside interface.
+ tunnel mode ipsec ipv4 ## ESP in tunnel mode with no GRE. Without this line you get GRE inside ESP, and R2 has to do the same.
+ tunnel destination 198.51.100.2 ## R2’s outside address.
+ tunnel protection ipsec profile VTI ## Encrypts everything that leaves through this interface.
+ip route 198.51.100.2 255.255.255.255 203.0.113.2 ## Keeps the tunnel’s destination out of the tunnel, whatever routing learns later.
+ip route 10.2.2.0 255.255.255.0 Tunnel0 ## This route is the whole policy: what it sends into the tunnel gets encrypted. OSPF, EIGRP or BGP do it as well.
+note: For GRE over IPsec, leave out “tunnel mode ipsec ipv4” and use mode transport. For the older policy-based form, a crypto map with an access list goes on the outside interface instead of a tunnel.
+verify: show crypto ikev2 sa ## READY means that both ends proved who they are. IN-NEG that stays means no answer, or a proposal or key that doesn’t match.
+verify: show crypto ipsec sa ## Encaps and decaps should both rise. Only encaps means that your packets leave and nothing comes back.
+verify: show crypto session detail ## One screen with the state, the peer, the port (500 or 4500) and the counters.
+== junos
+set interfaces st0 unit 0 family inet address 172.16.0.1/30 ## The secure tunnel interface, on an SRX firewall. MX routers with service cards configure IPsec in another way.
+set interfaces st0 unit 0 family inet mtu 1400 ## Set it yourself. Don’t rely on the default to match your path.
+set security ike proposal IKE-PROP authentication-method pre-shared-keys ## The algorithms for IKE itself.
+set security ike proposal IKE-PROP dh-group group19 ## The same group as on R2.
+set security ike proposal IKE-PROP authentication-algorithm sha-256 ## Integrity for IKE messages.
+set security ike proposal IKE-PROP encryption-algorithm aes-256-cbc ## The same key length as on R2.
+set security ike policy IKE-POL proposals IKE-PROP ## The proposals to offer.
+set security ike policy IKE-POL pre-shared-key ascii-text "EXAMPLE-not-a-real-key" ## Identical on R2.
+set security ike gateway GW-R2 ike-policy IKE-POL ## The peer and how to talk to it.
+set security ike gateway GW-R2 address 198.51.100.2 ## R2’s outside address.
+set security ike gateway GW-R2 external-interface ge-0/0/1.0 ## The outside interface.
+set security ike gateway GW-R2 version v2-only ## Without this line an SRX uses IKEv1.
+set security ipsec proposal ESP-PROP protocol esp ## The algorithms for data.
+set security ipsec proposal ESP-PROP encryption-algorithm aes-256-gcm ## GCM needs no separate authentication algorithm.
+set security ipsec policy ESP-POL perfect-forward-secrecy keys group19 ## A new Diffie-Hellman exchange for each new pair of data keys.
+set security ipsec policy ESP-POL proposals ESP-PROP ## The proposals to offer.
+set security ipsec vpn VPN-R2 bind-interface st0.0 ## This makes the VPN route-based.
+set security ipsec vpn VPN-R2 ike gateway GW-R2 ## The peer.
+set security ipsec vpn VPN-R2 ike ipsec-policy ESP-POL ## The data algorithms.
+set security ipsec vpn VPN-R2 establish-tunnels immediately ## Builds the tunnel at once, instead of when the first packet arrives.
+set security flow tcp-mss ipsec-vpn mss 1360 ## Rewrites the MSS in SYNs that go through any IPsec VPN on this device.
+set security zones security-zone untrust interfaces ge-0/0/1.0 host-inbound-traffic system-services ike ## Lets the SRX itself receive IKE. Without it, the figure’s “UDP 500 blocked” happens on your own firewall.
+set security zones security-zone vpn interfaces st0.0 ## The tunnel needs a zone as well.
+set routing-options static route 198.51.100.2/32 next-hop 203.0.113.2 ## Keeps the tunnel’s destination out of the tunnel.
+set routing-options static route 10.2.2.0/24 next-hop st0.0 ## What gets encrypted.
+note: This isn’t complete for traffic. An SRX also needs security policies between the zones trust and vpn, in both directions.
+note: Behind NAT, set local-identity on that SRX and remote-identity on its peer. NAT traversal is on by default, with a keepalive every 20 seconds.
+verify: show security ike security-associations ## The state should be UP.
+verify: show security ipsec security-associations ## Two lines for each VPN, one per direction. If this is empty and IKE is up, compare the data proposals and the traffic selectors.
+verify: show security ipsec statistics ## Encrypted and decrypted packets should both rise.
+== eos
+ip security ##! Only on EOS platforms with IPsec, such as CloudEOS and the AWE series. EOS has route-based tunnels only.
+   ike policy IKE-R2 ##! The algorithms for IKE itself.
+      integrity sha256 ##! Protects IKE messages.
+      encryption aes256 ##! The same key length as on R2.
+      dh-group 19 ##! The same group as on R2.
+   sa policy ESP-R2 ##! The algorithms for data.
+      esp encryption aes256gcm128 ##! A 256-bit key and a 128-bit integrity check. Other vendors call it AES-256-GCM.
+      pfs dh-group 19 ##! A new Diffie-Hellman exchange for each new pair of data keys.
+   profile VTI ##! Ties the parts together.
+      ike-policy IKE-R2 ##! From above.
+      sa-policy ESP-R2 ##! From above.
+      connection start ##! This side starts the negotiation. With “add”, it waits for the other one, and two that wait never meet.
+      shared-key EXAMPLE-not-a-real-key ##! Identical on R2.
+      dpd 10 50 clear ##! Checks every 10 seconds that the peer is alive, and removes the connection after 50 without an answer.
+      mode tunnel ##! Tunnel mode, for an IPsec interface. GRE over IPsec uses transport.
+interface Tunnel0
+   ip address 172.16.0.1/30 ## An address inside the tunnel, for routing.
+   mtu 1400 ## Leaves room for every header if the path carries 1500 bytes.
+   tcp mss ceiling ipv4 1360 ##! Rewrites the MSS in passing SYNs. Not every platform has it.
+   tunnel mode ipsec ##! ESP with no GRE inside.
+   tunnel source 203.0.113.1 ## The outside address.
+   tunnel destination 198.51.100.2 ## R2’s outside address.
+   tunnel ipsec profile VTI ##! Encrypts everything that leaves through this interface.
+ip route 198.51.100.2/32 203.0.113.2 ## Keeps the tunnel’s destination out of the tunnel.
+ip route 10.2.2.0/24 Tunnel0 ## What gets encrypted.
+verify: show ip security connection ## The connection should be established, and both packet counters should rise.
+verify: show interfaces Tunnel0 ## Up, with the MTU that you set.

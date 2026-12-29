@@ -1,0 +1,85 @@
+<!--{"plane": "data", "title": "Multicast: IGMP and PIM", "short": "Multicast", "blurb": "How one stream reaches many receivers without a copy for each, how routers find a source nobody told them about, and why it all depends on unicast routing.", "lead": "One sender, any number of receivers, and at most one copy on each link. The sender doesn’t know who listens. The receivers may not know who sends. The routers have to work it out.", "leaves": "Every link between routers has two ends, so there is no designated router election, no Assert and no shared LAN in the middle. Steps that overlap in a real network are drawn one after another. Refreshes, timers that run out, receivers that leave and dense mode aren’t shown, nor is IPv6, which uses MLD instead of IGMP. The RP is set by hand, and there is only one. In the second figure, hosts send their first report once, although real hosts repeat it. That switch forwards by MAC address, and many newer ones look at the IP group instead. A few drop or never build an entry without a router port, so a stream may fail at once. Device output imitates IOS, uses fixed example times, and hasn’t been compared with a device.", "scripts": ["multicast", "multicast-packets", "figs/multicast-tree", "figs/multicast-snoop"]}-->
+<section id="multicast-trees" data-nav="Trees"><h2>Joins travel backward. The stream follows them</h2>
+<p>A multicast group is an address from 224.0.0.0/4 that no device owns. A router can’t look it up in the routing table, so it needs a list for each group: where the stream comes in, and where it goes out. PIM (Protocol Independent Multicast) builds that list. Receivers ask for a group, and each router passes the request toward the source. The request leaves a trail, and the stream flows down it.</p>
+<p>One problem remains. The receiver’s router knows the group but not the source. In sparse mode, both sides meet at an agreed router, the rendezvous point (RP).</p><figure aria-labelledby="multicast-tree-t">
+  <div class="fighead" id="multicast-tree-set"><h3 id="multicast-tree-t">Build a tree <small>Figure [[fig:multicast-tree]]. Move the RP, change the receivers, or break something. Click a router to see its entries. Pause and open any message.</small></h3>
+<fieldset><legend>Rendezvous point</legend><div class="seg-ctl">
+<label><input type="radio" name="multicast-tree-rp" id="multicast-tree-rp0" value="R2" checked><span>R2</span></label>
+<label><input type="radio" name="multicast-tree-rp" id="multicast-tree-rp1" value="R3"><span>R3</span></label>
+<label><input type="radio" name="multicast-tree-rp" id="multicast-tree-rp2" value="R6"><span>R6, out of the way</span></label>
+</div></fieldset><fieldset><legend>Receivers</legend><div class="seg-ctl">
+<label><input type="radio" name="multicast-tree-who" id="multicast-tree-who0" value="AB" checked><span>A and B</span></label>
+<label><input type="radio" name="multicast-tree-who" id="multicast-tree-who1" value="A"><span>A</span></label>
+<label><input type="radio" name="multicast-tree-who" id="multicast-tree-who2" value="B"><span>B</span></label>
+<label><input type="radio" name="multicast-tree-who" id="multicast-tree-who3" value="none"><span>None</span></label>
+</div></fieldset><fieldset><legend>Kind of tree</legend><div class="seg-ctl">
+<label><input type="radio" name="multicast-tree-mode" id="multicast-tree-mode0" value="switch" checked><span>Shared, then source</span></label>
+<label><input type="radio" name="multicast-tree-mode" id="multicast-tree-mode1" value="stay"><span>Stay on shared</span></label>
+<label><input type="radio" name="multicast-tree-mode" id="multicast-tree-mode2" value="ssm"><span>SSM</span></label>
+</div></fieldset><fieldset><legend>What is wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="multicast-tree-fault" id="multicast-tree-fault0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="multicast-tree-fault" id="multicast-tree-fault1" value="reach"><span>No route to the RP</span></label>
+<label><input type="radio" name="multicast-tree-fault" id="multicast-tree-fault2" value="mismatch"><span>R1 has another RP</span></label>
+<label><input type="radio" name="multicast-tree-fault" id="multicast-tree-fault3" value="move"><span>Unicast prefers the backup</span></label>
+<label><input type="radio" name="multicast-tree-fault" id="multicast-tree-fault4" value="pim"><span>PIM missing on R1–R3</span></label>
+</div></fieldset></div>
+  <div class="body" id="multicast-tree"></div>
+  <figcaption>The timeline counts steps, not seconds. All links cost 10 in unicast except the backup, which costs 100. The yellow path is the way the last useful copies took. A cross on a link is a copy that the next router dropped, or a Join that couldn’t be sent. A router turns magenta when it is on the shared tree only, and teal when it has an entry for this source.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>(*,G), the shared tree</dt><dd>“Any source, this group.” It is rooted at the RP. A receiver’s router can build it without knowing who sends.</dd>
+<dt>(S,G), the source tree</dt><dd>“This source, this group.” It is rooted at the source and always takes the shortest path. It needs one entry for each source in every router on the way.</dd></dl>
+<dl><dt>Register</dt><dd>The router next to the source wraps the first packets in unicast and sends them to the RP. That is how the RP learns the source’s address. Register-Stop ends the tunnel.</dd>
+<dt>SSM, source-specific multicast</dt><dd>The program names the source, and the host passes it on with IGMP version 3. No RP, no tunnel, no switch. The price is that the program has to know the address. The range is 232.0.0.0/8.</dd></dl></div>
+<h3 style="margin-top:18px">The reverse path decides everything</h3>
+<div class="two"><div><p>Before it sends a Join, a router asks its unicast table: which way would I send a packet to the source, or to the RP? The Join goes out there, to a PIM neighbor. Later, the router accepts the stream from that interface only. This is the reverse path forwarding (RPF) check. It takes the place of a loop-free topology: a copy that comes around a loop arrives on the wrong interface and dies there.</p></div><div><p>So multicast depends on unicast twice. It needs a route, and it needs PIM on exactly the link that the route uses. Unicast doesn’t care whether a link runs PIM. That is why adding a faster link, or a static route, can break multicast while every ping works. Choose “Unicast prefers the backup” in the figure.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p>The last router moves to the source tree at the first packet by default, so the RP’s place matters less than most people think. In the default run the RP serves mainly to introduce the two sides. Choose “Stay on shared” with R6 as RP to see what its place costs otherwise. The advantage of staying is fewer entries, which matters with thousands of sources.</p></div><div><p>The most treacherous fault is the one that nobody reports. Choose “PIM missing on R1–R3”. With R2 as the RP, B still gets its stream, but over a detour that never ends. With R3 as the RP, the tunnel never ends either, and the RP has to unwrap every packet. Depending on the platform, its CPU does that. With SSM the same fault is loud: B gets nothing.</p></div></div>
+<div class="check"><h3>A receiver’s router has a (*,G) entry with the right RP. The RP has no (S,G) entry, although the source is sending. Where do you look?</h3><div>
+<button type="button" data-why="The (*,G) entry on the receiver’s router exists because IGMP worked. The missing half is on the source’s side.">IGMP on the receiver’s VLAN</button>
+<button type="button" data-ok data-why="The RP learns about a source only from Registers. Check the RP address on the router next to the source, its route to that address, and any ACL that drops IP protocol 103. Choose “R1 has another RP” in figure [[fig:multicast-tree]].">The router next to the source</button>
+<button type="button" data-why="The move to the source tree comes later, when the first packet has already reached the receiver’s router.">The SPT threshold</button></div><output></output></div>
+</section>
+<section id="multicast-edge" data-nav="Last switch"><h2>The last switch has to eavesdrop</h2>
+<p>IGMP is a conversation between hosts and routers. A switch isn’t part of it. By default it would flood a multicast frame like a broadcast, because a group address never appears as a source and can’t be learned. IGMP snooping fixes this: the switch reads the reports as they pass and notes which ports want what. It works only as long as somebody keeps asking.</p><figure aria-labelledby="multicast-snoop-t">
+  <div class="fighead" id="multicast-snoop-set"><h3 id="multicast-snoop-t">Watch the last switch <small>Figure [[fig:multicast-snoop]]. S sends a stream and B watches it. Choose what S1 does, whether anybody asks, and what D wants. Click S1 or R1 for its output.</small></h3>
+<fieldset><legend>IGMP snooping on S1</legend><div class="seg-ctl">
+<label><input type="radio" name="multicast-snoop-snoop" id="multicast-snoop-snoop0" value="on" checked><span>On</span></label>
+<label><input type="radio" name="multicast-snoop-snoop" id="multicast-snoop-snoop1" value="flood"><span>On, floods unknown groups</span></label>
+<label><input type="radio" name="multicast-snoop-snoop" id="multicast-snoop-snoop2" value="off"><span>Off</span></label>
+</div></fieldset><fieldset><legend>Querier</legend><div class="seg-ctl">
+<label><input type="radio" name="multicast-snoop-querier" id="multicast-snoop-querier0" value="yes"><span>R1</span></label>
+<label><input type="radio" name="multicast-snoop-querier" id="multicast-snoop-querier1" value="no" checked><span>Nobody</span></label>
+</div></fieldset><fieldset><legend>D wants</legend><div class="seg-ctl">
+<label><input type="radio" name="multicast-snoop-other" id="multicast-snoop-other0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="multicast-snoop-other" id="multicast-snoop-other1" value="same"><span>239.1.1.1 too</span></label>
+<label><input type="radio" name="multicast-snoop-other" id="multicast-snoop-other2" value="mac" checked><span>238.129.1.1</span></label>
+</div></fieldset></div>
+  <div class="body" id="multicast-snoop"></div>
+  <figcaption>The labels on the links are S1’s port numbers. S sends all the time, and one dot is drawn for each stream every 24 seconds, except while an IGMP message is on its way. A cross in front of a host is a frame that it didn’t ask for and throws away. The timers are the standard’s defaults: a query every 125 seconds, up to 10 seconds to answer, and 2 × 125 + 10 = 260 seconds until an entry dies.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The querier is normally the multicast router in the VLAN. A VLAN for cameras or video often has none, because nobody needs to route the stream. Then the hosts are never asked, never answer, and the switch forgets them. It shows as a stream that works in every test and dies after a few minutes. Let the switch itself send the queries.</p></div><div><p>The exact time depends on the timers. IOS XE routers ask every 60 seconds by default, not every 125, which makes 2 × 60 + 10 = 130 seconds. What happens to a group without an entry differs too. Some switches send it only toward routers, so the stream stops. Others flood it, so the stream goes on and every port carries it.</p></div></div>
+<h3 style="margin-top:18px">Thirty-two groups for each MAC address</h3>
+<div class="two"><div><p>A group’s MAC address is 01:00:5e, a zero bit, and the last 23 bits of the group. A group has 28 bits that can vary, so five are lost, and 2<sup>5</sup> = 32 groups share each MAC address. For 239.1.1.1 and 238.129.1.1 it is 01:00:5e:01:01:01. A switch that forwards by MAC address can’t tell them apart, and neither can the filter in a network card. The host sorts them out in software.</p></div><div><p>To compute it in an exam, take the second byte and subtract 128 if it is 128 or more. Then write the last three bytes in hex. In a design, avoid groups such as 239.0.0.x and 239.128.0.x. They share MAC addresses with 224.0.0.x, which OSPF, PIM and others use on the link. Switches flood those addresses even with snooping.</p></div></div>
+<div class="check"><h3>Two switches, one VLAN, no router. Cameras on one switch, viewers on both. Local viewers see the video for four minutes. Viewers on the other switch never see it. What fixes both?</h3><div>
+<button type="button" data-why="That would hide the problem by flooding every camera to every port. It also removes the reason for having snooping.">Turn off snooping</button>
+<button type="button" data-ok data-why="Queries keep the entries alive. They also show each switch which port leads to the querier, and reports are passed on through that port. Without one, the second switch keeps its viewers’ reports to itself.">Turn on a querier on one switch</button>
+<button type="button" data-why="PIM works between routers. Within one VLAN there is nothing for it to do, although a PIM router in the VLAN would act as querier.">Set an RP</button></div><output></output></div>
+</section>
+<section id="multicast-trouble" data-nav="Troubleshooting"><h2>Work from the receiver to the source</h2>
+<p>Multicast usually runs on UDP, so nothing reports a loss. Follow the entries hop by hop: does this router have one, does the incoming interface point the right way, and is there a PIM neighbor on it?</p>
+<div class="two" style="margin-top:18px"><dl><dt>No entry on the last router</dt><dd>IGMP didn’t arrive. Check the VLAN, snooping and PIM on the host’s interface. If the group is in the SSM range, a version 2 report has no effect.</dd>
+<dt>Incoming interface Null, or RPF neighbor 0.0.0.0</dt><dd>No route to the RP or the source, or no PIM neighbor on that link. On the RP itself, Null is normal for (*,G). On the router next to the source, 0.0.0.0 is normal for (S,G).</dd>
+<dt>Entries look right, but no packets</dt><dd>Look at the time to live. Many programs send with a TTL of 1, so the first router drops the stream.</dd></dl>
+<dl><dt>Registering forever</dt><dd>The RP can’t build its own branch to the source. Look for a missing PIM neighbor between the two. The stream may work, so check this before anyone complains.</dd>
+<dt>It fails only for new sources</dt><dd>The RP is gone or unreachable. Streams already on a source tree carry on, so an RP failure can stay hidden until the next program starts.</dd>
+<dt>Everything floods in one VLAN</dt><dd>Snooping is off, or the group’s MAC address matches one of 224.0.0.x.</dd></dl></div>
+<h3 style="margin-top:18px">More than one RP</h3>
+<div class="two"><dl><dt>Anycast RP</dt><dd>Two routers use the same RP address, and unicast finds the nearest. They have to tell each other about sources, with MSDP or with Registers copied between them (RFC 4610). Without that, a source and a receiver at different RPs never meet, just as with a wrong RP address.</dd></dl>
+<dl><dt>BSR and Auto-RP</dt><dd>Both announce the RP to every router. BSR is the open standard and part of PIM version 2. Auto-RP is Cisco’s, and it uses multicast groups itself, 224.0.1.39 and 224.0.1.40. With sparse mode alone, those two groups need an RP before anybody knows one. On IOS, ip pim autorp listener is the usual way out.</dd></dl></div>
+<div class="check"><h3>A new, faster link goes in between two routers. OSPF uses it at once. Pings are fine, but a site loses all its video. Why?</h3><div>
+<button type="button" data-ok data-why="Joins follow the unicast path. If the new link has no PIM neighbor, the Join has nowhere to go. The old link still works, but the RPF check no longer points there. Turn on PIM on every link that unicast may choose.">PIM isn’t on the new link</button>
+<button type="button" data-why="The group MAC is computed from the group address alone. A new link changes nothing about it.">The group’s MAC address changed</button>
+<button type="button" data-why="The RP’s address is the same on every router as before. Only the path toward it has changed.">The RP has to move</button></div><output></output></div>
+</section>
+<section id="multicast-config" data-nav="Configure"><h2>Configure it</h2>[[config:multicast-sparse]]
+[[config:multicast-snooping]]</section>
+<section id="multicast-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:enterprise-multicast]]: build PIM sparse mode on three switches, then take away PIM, the RP and IGMP one at a time and explain who still gets the stream.</li></ul></section>

@@ -1,0 +1,55 @@
+title: A GRE tunnel with OSPF inside
+intro: This is R1. It carries OSPF and any other traffic between the sites, and it encrypts nothing. Use it on a network that you trust, or put IPsec around it.
+== ios
+interface Tunnel0
+ ip address 172.16.0.1 255.255.255.252 ## Both ends share this small network, as if a cable ran between them.
+ ip mtu 1400 ## A fresh GRE tunnel uses 1476, which is 1500 minus 24. 1400 also leaves room for IPsec later. It has to match on both ends, or OSPF gets stuck in ExStart.
+ ip tcp adjust-mss 1360 ## The IP MTU minus 40.
+ ip ospf 1 area 0 ## OSPF treats a GRE tunnel as a point-to-point link.
+ tunnel source GigabitEthernet0/1 ## The outside interface. Its address goes into the new header.
+ tunnel destination 198.51.100.2 ## R2’s outside address. It has to be R2’s tunnel source.
+ tunnel path-mtu-discovery ## Copies the DF bit to the outside and learns from ICMP. It is off by default, and it needs that ICMP to get through.
+interface GigabitEthernet0/0
+ ip address 10.1.1.1 255.255.255.0 ## The LAN.
+ ip ospf 1 area 0 ## Announces the LAN through the tunnel. Don’t do this on the outside interface.
+router ospf 1
+ passive-interface GigabitEthernet0/0 ## Announces the LAN without looking for neighbors there.
+ip route 198.51.100.2 255.255.255.255 203.0.113.2 ## The cure for recursive routing. Whatever OSPF learns, the tunnel’s end stays outside.
+note: A GRE interface is up as soon as R1 has a route to the destination. That says nothing about R2. Add “keepalive 10 3” to test the way there and back, but not together with tunnel protection. There, dead peer detection does this job.
+verify: show interfaces Tunnel0 ## Up/up needs a source, and a route to the destination that doesn’t go through the tunnel.
+verify: show ip route 198.51.100.2 ## Must never point to Tunnel0.
+verify: ping 10.2.2.1 source 10.1.1.1 size 1400 df-bit ## Test with the largest size that you promise, never with the default 100 bytes.
+== junos
+set interfaces gr-0/0/0 unit 0 tunnel source 203.0.113.1 ## On an SRX the gr interface is there already. An MX router first needs tunnel-services under chassis.
+set interfaces gr-0/0/0 unit 0 tunnel destination 198.51.100.2 ## R2’s outside address.
+set interfaces gr-0/0/0 unit 0 family inet address 172.16.0.1/30 ## The network inside the tunnel.
+set interfaces gr-0/0/0 unit 0 family inet mtu 1400 ## The same on both ends.
+set security flow tcp-mss all-tcp mss 1360 ## On an SRX. It changes every TCP connection through the device, not only this tunnel.
+set protocols ospf area 0.0.0.0 interface gr-0/0/0.0 ## OSPF inside the tunnel.
+set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 passive ## Announces the LAN.
+set routing-options static route 198.51.100.2/32 next-hop 203.0.113.2 ## Keeps the tunnel’s destination out of the tunnel.
+note: Junos drops a GRE packet that is too big for its link instead of splitting it. The option clear-dont-fragment-bit on the gr interface changes that, where the hardware has it.
+verify: show interfaces gr-0/0/0 ## Look at the tunnel header line, the MTU and the counters.
+verify: show route 198.51.100.2 ## Must never point to gr-0/0/0.
+== eos
+ip routing ## Off by default on EOS.
+interface Tunnel0
+   ip address 172.16.0.1/30 ## The network inside the tunnel.
+   mtu 1400 ## The same on both ends.
+   tunnel mode gre ## Plain GRE.
+   tunnel source 203.0.113.1 ## The outside address.
+   tunnel destination 198.51.100.2 ## R2’s outside address.
+   tunnel path-mtu-discovery ## Lets the tunnel learn a smaller path from ICMP.
+   tunnel ttl 255 ##! Fixes the TTL of the outer header. Otherwise it can copy the 1 of an OSPF Hello and die at the first router.
+   ip ospf network point-to-point ## EOS treats the tunnel as a broadcast network by default. IOS doesn’t.
+   ip ospf area 0.0.0.0 ## OSPF inside the tunnel.
+interface Ethernet1
+   no switchport ## Makes this a routed port.
+   ip address 10.1.1.1/24 ## The LAN.
+   ip ospf area 0.0.0.0 ## Announces the LAN.
+router ospf 1
+   passive-interface Ethernet1 ## No neighbors on the LAN.
+   tunnel routes ##! Without this, the neighbor is Full and its routes are missing from the routing table.
+ip route 198.51.100.2/32 203.0.113.2 ## Keeps the tunnel’s destination out of the tunnel.
+verify: show interfaces Tunnel0 ## Up, with the source, destination and MTU.
+verify: show ip route 198.51.100.2 ## Must never point to Tunnel0.

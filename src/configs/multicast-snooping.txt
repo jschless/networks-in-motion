@@ -1,0 +1,24 @@
+title: IGMP snooping with a querier
+intro: This is S1 from the second figure, in a VLAN where no router runs PIM. The switch asks the question itself. If a PIM router is on the VLAN, you don’t need this.
+== ios
+vlan 50
+ name VIDEO ## The VLAN with the stream.
+ip igmp snooping ## On by default, globally and in every VLAN.
+ip igmp snooping querier ## Sends queries where no multicast router does. If another querier appears, the switch goes quiet.
+ip igmp snooping querier address 10.0.50.2 ## The source address of the queries. Hosts may ignore a query without a valid one.
+verify: show ip igmp snooping querier ## The address of the querier in each VLAN. An empty list explains a stream that dies after a few minutes.
+verify: show ip igmp snooping groups vlan 50 ## Which ports asked for which group.
+verify: show ip igmp snooping mrouter ## The router ports. Reports and all groups go there.
+== junos
+set vlans VIDEO vlan-id 50 ## The VLAN with the stream.
+set protocols igmp-snooping vlan VIDEO l2-querier source-address 10.0.50.2 ## Turns on snooping and makes the switch ask. This is for EX and QFX switches with the newer (ELS) command style.
+note: Whether snooping is on from the start depends on the model and its factory configuration, so set it yourself.
+verify: show igmp snooping membership ## Which ports asked for which group.
+== eos
+vlan 50
+   name VIDEO ## The VLAN with the stream.
+ip igmp snooping vlan 50 querier ## Makes the switch ask in this VLAN.
+ip igmp snooping vlan 50 querier address 10.0.50.2 ## The source address of the queries.
+note: With several queriers in a VLAN, one wins by its address and the others go quiet.
+verify: show ip igmp snooping querier ## The querier that this switch hears in each VLAN.
+verify: show ip igmp snooping groups ## Which ports asked for which group.
