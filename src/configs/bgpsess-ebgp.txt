@@ -1,0 +1,57 @@
+title: An eBGP session on a shared link
+intro: This is R1, AS 65001, at 10.0.12.1. R2, AS 65002, is at 10.0.12.2 and needs the same lines the other way around. TTL security and the password have to go in on both sides at the same time, or the session drops. The password is only an example.
+== ios
+interface GigabitEthernet0/1 ## The link to R2.
+ ip address 10.0.12.1 255.255.255.0 ## R1’s side. eBGP expects the neighbor on this network.
+ bfd interval 300 min_rx 300 multiplier 3 ## Send every 300 ms, accept every 300 ms, give up after three misses: 900 ms.
+router bgp 65001 ## R1’s own AS number.
+ bgp router-id 10.255.0.1 ## Set it by hand. A router ID that changes resets every session.
+ neighbor 10.0.12.2 remote-as 65002 ## The AS that R2’s OPEN must contain. A different number than R1’s makes this eBGP.
+ neighbor 10.0.12.2 password Example-key-1 ## Signs every TCP segment with MD5. Must be the same on R2.
+ neighbor 10.0.12.2 ttl-security hops 1 ##! Send with a TTL of 255 and accept 254 or more. It replaces ebgp-multihop, and the two can’t be combined.
+ neighbor 10.0.12.2 timers 30 90 ## Keepalive and hold time in seconds. The default is 60 and 180. The lower hold time of the two routers is used.
+ neighbor 10.0.12.2 fall-over bfd ## BGP drops the session as soon as BFD loses R2.
+ address-family ipv4 ## IPv4 routes. IOS turns this family on for every neighbor by default.
+  neighbor 10.0.12.2 activate ## Shown for clarity. Other families need this line.
+note: The reaction to a port that goes down is on by default (bgp fast-external-fallover). It covers directly connected eBGP neighbors only.
+verify: show ip bgp summary ## A number under State/PfxRcd means Established. A word is the state it is stuck in.
+verify: show ip bgp neighbors 10.0.12.2 ## Shows the hold time in use, the minimum incoming TTL and the reason for the last reset.
+verify: show bfd neighbors ## The session with 10.0.12.2 should be Up, with BGP as its client.
+== junos
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.1/24 ## R1’s side of the link.
+set interfaces ge-0/0/1 unit 0 family inet filter input GTSM ## Junos has no single command for TTL security. This filter checks what comes in.
+set routing-options router-id 10.255.0.1 ## The BGP identifier in the OPEN.
+set routing-options autonomous-system 65001 ## R1’s own AS number.
+set protocols bgp group TRANSIT type external ## An eBGP group. Every neighbor sits in a group.
+set protocols bgp group TRANSIT neighbor 10.0.12.2 peer-as 65002 ## The AS that R2’s OPEN must contain.
+set protocols bgp group TRANSIT neighbor 10.0.12.2 authentication-key Example-key-1 ## Signs every TCP segment with MD5. Must be the same on R2.
+set protocols bgp group TRANSIT ttl 255 ##! Sends with a TTL of 255, so that R2 can check it as well.
+set protocols bgp group TRANSIT hold-time 90 ## 90 seconds is the default. The keepalive interval is always a third of it.
+set protocols bgp group TRANSIT bfd-liveness-detection minimum-interval 300 ## Send and accept every 300 ms.
+set protocols bgp group TRANSIT bfd-liveness-detection multiplier 3 ## Three misses. This is also the default.
+set firewall family inet filter GTSM term FAR from protocol tcp ## Look at TCP only.
+set firewall family inet filter GTSM term FAR from port bgp ## Port 179 as source or destination, because either router may have opened the connection.
+set firewall family inet filter GTSM term FAR from ttl-except 255 ## Anything that has passed a router.
+set firewall family inet filter GTSM term FAR then discard ## Drop it before BGP sees it.
+set firewall family inet filter GTSM term REST then accept ## Without this, the filter drops everything else on the link.
+note: The filter accepts exactly 255, one stricter than IOS with hops 1. It also drops BGP that merely crosses this router, so on a transit link match your own addresses, too.
+verify: show bgp summary ## Established, or the state it is stuck in.
+verify: show bgp neighbor 10.0.12.2 ## Shows the hold time in use, the last error and how often the session has flapped.
+verify: show bfd session ## Up, with a detect time of 0.900.
+== eos
+interface Ethernet1
+   no switchport ## A routed port.
+   ip address 10.0.12.1/24 ## R1’s side.
+   bfd interval 300 min-rx 300 multiplier 3 ## 900 ms to detect a dead neighbor.
+router bgp 65001 ## R1’s own AS number.
+   router-id 10.255.0.1 ## The BGP identifier in the OPEN.
+   neighbor 10.0.12.2 remote-as 65002 ## The AS that R2’s OPEN must contain.
+   neighbor 10.0.12.2 password 0 Example-key-1 ## The 0 says that the password is typed in clear text. EOS stores it encoded.
+   neighbor 10.0.12.2 ttl maximum-hops 1 ##! TTL security for a neighbor at most one hop away.
+   neighbor 10.0.12.2 timers 30 90 ## Keepalive and hold time in seconds.
+   neighbor 10.0.12.2 bfd ## BGP follows the BFD session. IOS calls this fall-over bfd.
+   address-family ipv4 ## IPv4 routes.
+      neighbor 10.0.12.2 activate ## Harmless where IPv4 is already active, and needed for every other family.
+verify: show ip bgp summary ## Estab, and the number of prefixes received.
+verify: show ip bgp neighbors 10.0.12.2 ## The hold time in use and the last error sent or received.
+verify: show bfd peers ## The session with 10.0.12.2 should be Up.

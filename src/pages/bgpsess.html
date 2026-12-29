@@ -1,0 +1,120 @@
+<!--{"plane": "ctl", "title": "BGP sessions", "short": "BGP sessions", "blurb": "What each state tells you, why a session doesn’t come up, how long a dead path goes unnoticed, and what the TTL protects.", "lead": "BGP doesn’t look for neighbors. Two routers are told about each other, open a TCP connection and compare a few facts. Nearly every session problem is one of those checks failing.", "leaves": "Session setup shows one connection at a time. Real routers often both open one and then have to drop the extra. Retries take seconds to minutes on a device, with some randomness, and TCP acknowledgments aren’t drawn. TCP retransmissions are left out of the second figure, and only one BFD packet in two is drawn there, from one side. A router’s port is taken to report a cut cable at once, and the second path is ready to use. Traffic from B back to A isn’t shown, though it can fail for a different length of time. BFD echo isn’t used. After a glitch, the session would really come back after a while. The third figure follows IOS rules and shows only the first packets of a connection. Device output imitates IOS, is shortened, and hasn’t been compared with a device.", "scripts": ["auth", "bgp-wire", "bgpsess", "bgpsess-packets", "figs/bgpsess-up", "figs/bgpsess-loss", "figs/bgpsess-ttl"]}-->
+<section id="bgpsess-open" data-nav="Coming up"><h2>The state tells you which check failed</h2>
+<p>A BGP session is a TCP connection to port 179 with a few messages on top. First the router needs a route to the neighbor, then TCP has to connect, then both sides send an OPEN and check the other’s. Each step has its own state, so the state shows how far you got.</p><figure aria-labelledby="bgpsess-up-t">
+  <div class="fighead" id="bgpsess-up-set"><h3 id="bgpsess-up-t">Bring the session up <small>Figure [[fig:bgpsess-up]]. Pick what is wrong and watch where it stops. Open any message, and compare the two logs.</small></h3>
+<fieldset><legend>What is wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="bgpsess-up-fault" id="bgpsess-up-fault0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="bgpsess-up-fault" id="bgpsess-up-fault1" value="as" checked><span>AS number on R2</span></label>
+<label><input type="radio" name="bgpsess-up-fault" id="bgpsess-up-fault2" value="refuse"><span>No BGP on R2</span></label>
+<label><input type="radio" name="bgpsess-up-fault" id="bgpsess-up-fault3" value="pass"><span>Password</span></label>
+<label><input type="radio" name="bgpsess-up-fault" id="bgpsess-up-fault4" value="route"><span>No route to the peer</span></label>
+<label><input type="radio" name="bgpsess-up-fault" id="bgpsess-up-fault5" value="source"><span>Update source, both</span></label>
+<label><input type="radio" name="bgpsess-up-fault" id="bgpsess-up-fault6" value="source1"><span>Update source, R1 only</span></label>
+<label><input type="radio" name="bgpsess-up-fault" id="bgpsess-up-fault7" value="ttl"><span>eBGP, two links away</span></label>
+</div></fieldset></div>
+  <div class="body" id="bgpsess-up"></div>
+  <figcaption>R1 is 10.0.12.1 in AS 65001 and R2 is 10.0.12.2 in AS 65002. In the cases about routes and update source, both are in AS 65001 and peer between their loopbacks, 10.255.0.1 and 10.255.0.2. X is a router without BGP.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Idle</dt><dd>Nothing is happening. The router is waiting after an error, has no route to the neighbor, was shut down by hand, or finds an eBGP neighbor that isn’t directly connected.</dd>
+<dt>Connect</dt><dd>A SYN is out, and TCP hasn’t answered yet.</dd>
+<dt>Active</dt><dd>The attempt failed. The router listens and will try again. The name misleads: in Active, nothing works yet.</dd></dl>
+<dl><dt>OpenSent</dt><dd>TCP is up. The router has sent its OPEN and waits for the other one.</dd>
+<dt>OpenConfirm</dt><dd>The neighbor’s OPEN was fine. Only the first KEEPALIVE is missing.</dd>
+<dt>Established</dt><dd>Routes can flow. IOS now shows the number of prefixes received in place of the state. A zero there is a working session without routes.</dd></dl></div>
+<h3 style="margin-top:18px">What the OPEN has to agree on</h3>
+<div class="two" style="margin-top:18px"><dl><dt>AS number</dt><dd>Must be the one in the neighbor statement. Otherwise the router answers with NOTIFICATION 2/2 and closes.</dd>
+<dt>Hold time</dt><dd>Doesn’t have to match. Both sides use the lower offer. It is zero, which means never expire, or at least three seconds.</dd></dl>
+<dl><dt>Router ID</dt><dd>Must be different from the neighbor’s inside an AS. Cloned configurations trip over this.</dd>
+<dt>Capabilities</dt><dd>Each side lists the kinds of routes it can carry, and only the common ones are used. If IPv6 is active on one side only, the session is up and IPv6 routes never appear.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>Split the problem at OpenSent. Below it, think about reachability: route, filter, TTL, source address, password. BGP hasn’t sent a byte. From OpenSent on, TCP works and the two sides disagree about something, and a NOTIFICATION says what. Both routers log its code, so read the log before you change anything.</p><p>Look at how an attempt fails. A quick reset means that the other router is there and refuses you: BGP isn’t running, or your source address isn’t the one it knows. Silence means a filter, a missing route back or a wrong password. A password error is logged only by the router that receives the bad segment.</p></div>
+<div><p>Either router may open the connection, and often both do. If two connections collide, the one opened by the router with the higher router ID stays and the other is closed. That is normal. It also means that an ACL has to match port 179 as source and as destination.</p><p>Loopbacks are the usual addresses for iBGP, because a loopback stays up when a link fails and the IGP finds another way. Set the update source on both routers. If only one side is right, the session still comes up, always opened from that side. It works by luck, and a filter that blocks that one direction is enough to stop it.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p>One trap is in the route itself. IOS doesn’t open a session over a default route. You can ping the neighbor, and the session stays down. Give the peer’s address a route of its own.</p></div>
+<div><p>Another trap comes after Established. If the session comes up and falls at every hold time, small packets pass and full ones don’t. Suspect the MTU. The OPEN and the KEEPALIVE are tiny, and the first large UPDATE is the first real test of the path.</p></div></div>
+<div class="check"><h3>A session shows Active. A ping between the two peer addresses works. A capture on R1 shows a SYN to port 179 and an instant RST in return. What do you check first?</h3><div>
+<button type="button" data-why="A wrong password gives silence, not a reset. The receiver drops the segment and logs it.">The password</button>
+<button type="button" data-why="AS numbers are compared in the OPEN. Here TCP isn’t even up, so no OPEN has been sent.">The AS numbers</button>
+<button type="button" data-ok data-why="The other router is there and refuses. Either BGP isn’t running, or the SYN comes from an address that isn’t in its neighbor statement. Try both cases in figure [[fig:bgpsess-up]].">The source address of the SYN</button></div><output></output></div>
+</section>
+<section id="bgpsess-down" data-nav="Going down"><h2>A dead path is quiet, and quiet looks healthy</h2>
+<p>An idle BGP session sends one small KEEPALIVE every minute or so. If the path dies without telling anybody, BGP needs a full hold time to notice. Until then the routes stay, and traffic follows them into nothing.</p><figure aria-labelledby="bgpsess-loss-t">
+  <div class="fighead" id="bgpsess-loss-set"><h3 id="bgpsess-loss-t">Lose the path <small>Figure [[fig:bgpsess-loss]]. Pick what breaks and what is configured. Click R2 or S1 to see their side. The top lanes show when each detector on R1 fires, even if another was faster.</small></h3>
+<fieldset><legend>What breaks</legend><div class="seg-ctl">
+<label><input type="radio" name="bgpsess-loss-fault" id="bgpsess-loss-fault0" value="near"><span>R1’s cable</span></label>
+<label><input type="radio" name="bgpsess-loss-fault" id="bgpsess-loss-fault1" value="far" checked><span>R2’s cable</span></label>
+<label><input type="radio" name="bgpsess-loss-fault" id="bgpsess-loss-fault2" value="blip"><span>1.2 s glitch</span></label>
+<label><input type="radio" name="bgpsess-loss-fault" id="bgpsess-loss-fault3" value="acl"><span>Filter on TCP 179</span></label>
+</div></fieldset><fieldset><legend>Hold time</legend><div class="seg-ctl">
+<label><input type="radio" name="bgpsess-loss-hold" id="bgpsess-loss-hold0" value="180" checked><span>180 s</span></label>
+<label><input type="radio" name="bgpsess-loss-hold" id="bgpsess-loss-hold1" value="90"><span>90 s</span></label>
+<label><input type="radio" name="bgpsess-loss-hold" id="bgpsess-loss-hold2" value="9"><span>9 s</span></label>
+</div></fieldset><fieldset><legend>BFD</legend><div class="seg-ctl">
+<label><input type="radio" name="bgpsess-loss-bfd" id="bgpsess-loss-bfd0" value="off" checked><span>Off</span></label>
+<label><input type="radio" name="bgpsess-loss-bfd" id="bgpsess-loss-bfd1" value="on"><span>On, 3 × 300 ms</span></label>
+</div></fieldset></div>
+  <div class="body" id="bgpsess-loss"></div>
+  <figcaption>R1, R2 and R3 are in AS 65001, 65002 and 65003. S1 is a switch between R1 and R2. Playback runs in real time for the four seconds around the failure and faster elsewhere, and the lanes stay to scale. Yellow is the path that R1 uses, whether it works or not.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Port down: at once</dt><dd>IOS resets an eBGP session as soon as the port to a directly connected neighbor goes down. It is on by default (fast external fallover). A switch, a media converter or a provider’s network in between hides the failure from the port.</dd>
+<dt>Hold timer: two thirds of the hold time, up to all of it</dt><dd>It starts again with each KEEPALIVE or UPDATE. 180 seconds is the IOS default and 90 the Junos default. The standard suggests 90. Keepalives go out every third of it.</dd></dl>
+<dl><dt>BFD: 0.9 seconds here</dt><dd>300 ms and a multiplier of 3 are a common choice, not a standard. BFD tests the path, in both directions, with packets that cost little. BGP only listens to the result.</dd>
+<dt>A clean end: at once</dt><dd>A router that is shut down or reset properly sends a NOTIFICATION, usually with code 6, Cease. Its neighbor doesn’t wait for a timer.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>Short hold times look like an easy fix. They put the work on the BGP process, which may be busy with something else, and a busy router then drops sessions that were fine. BFD often runs in hardware or close to it and serves several protocols with one session. Use it for speed and leave the hold time as the safety net.</p><p>You still need that net. BFD proves that packets cross the path. It doesn’t prove that BGP at the other end is alive or that TCP port 179 gets through. In the figure, the filter leaves BFD up while BGP dies.</p></div>
+<div><p>A fast detector also fires on short glitches. A session that falls takes all its routes with it, and the neighbors of your neighbors hear about it. On a radio link or a busy provider network, 3 × 300 ms can do more harm than a second of loss. Measure the path first.</p><p>The two ends seldom notice together. When R2’s cable is cut, R2 knows at once, and R1 keeps sending for minutes. R2 can’t tell R1, because the path that would carry the message is the one that broke. So the outage hits one direction only, which makes it hard to believe the first person who reports it.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p>iBGP between loopbacks behaves differently. No port belongs to the session, so nothing falls over. The IGP finds another way and TCP carries on over it. That is what you want, and it makes aggressive BFD on such a session a bad idea: BFD must not be faster than the IGP.</p></div>
+<div><p>Read the last reset reason in show ip bgp neighbors. “Hold time expired” that you sent means that you stopped hearing the neighbor. “Received” means that they stopped hearing you. The difference tells you which direction to test.</p></div></div>
+<div class="check"><h3>R1 and R2 are connected through a provider’s Ethernet switch. BFD is on, 3 × 300 ms. The BGP process on R2 hangs, but R2 still forwards packets and answers BFD. What does R1 do?</h3><div>
+<button type="button" data-why="BFD still gets its answers. It watches the path, and the path is fine.">It moves traffic after 0.9 seconds</button>
+<button type="button" data-ok data-why="Only the missing KEEPALIVEs show that BGP is dead, and the hold timer is what counts them. The filter in figure [[fig:bgpsess-loss]] shows the same thing.">It keeps the routes until the hold timer runs out</button>
+<button type="button" data-why="No port went down and no NOTIFICATION came. R1 has no reason to act yet.">It drops the session at once</button></div><output></output></div>
+</section>
+<section id="bgpsess-hops" data-nav="TTL"><h2>What you send and what you accept are two settings</h2>
+<p>An eBGP neighbor is normally on the same link, so its packets leave with a TTL of 1. Multihop raises that number. TTL security turns the idea around: send with 255, the highest value there is, and accept only packets that have hardly been touched.</p><figure aria-labelledby="bgpsess-ttl-t">
+  <div class="fighead" id="bgpsess-ttl-set"><h3 id="bgpsess-ttl-t">Count the hops <small>Figure [[fig:bgpsess-ttl]]. R1 peers with one of the routers. The attacker M is behind R4 and forges the peer’s address. Change both ends and see what still arrives.</small></h3>
+<fieldset><legend>R1’s peer is</legend><div class="seg-ctl">
+<label><input type="radio" name="bgpsess-ttl-dist" id="bgpsess-ttl-dist0" value="1" checked><span>R2, one link</span></label>
+<label><input type="radio" name="bgpsess-ttl-dist" id="bgpsess-ttl-dist1" value="2"><span>R3, two links</span></label>
+<label><input type="radio" name="bgpsess-ttl-dist" id="bgpsess-ttl-dist2" value="3"><span>R4, three links</span></label>
+</div></fieldset><fieldset><legend>Setting on R1</legend><div class="seg-ctl">
+<label><input type="radio" name="bgpsess-ttl-me" id="bgpsess-ttl-me0" value="def" checked><span>Default</span></label>
+<label><input type="radio" name="bgpsess-ttl-me" id="bgpsess-ttl-me1" value="mh2"><span>ebgp-multihop 2</span></label>
+<label><input type="radio" name="bgpsess-ttl-me" id="bgpsess-ttl-me2" value="mh255"><span>ebgp-multihop 255</span></label>
+<label><input type="radio" name="bgpsess-ttl-me" id="bgpsess-ttl-me3" value="sec"><span>ttl-security</span></label>
+</div></fieldset><fieldset><legend>Setting on the peer</legend><div class="seg-ctl">
+<label><input type="radio" name="bgpsess-ttl-peer" id="bgpsess-ttl-peer0" value="def" checked><span>Default</span></label>
+<label><input type="radio" name="bgpsess-ttl-peer" id="bgpsess-ttl-peer1" value="mh2"><span>ebgp-multihop 2</span></label>
+<label><input type="radio" name="bgpsess-ttl-peer" id="bgpsess-ttl-peer2" value="mh255"><span>ebgp-multihop 255</span></label>
+<label><input type="radio" name="bgpsess-ttl-peer" id="bgpsess-ttl-peer3" value="sec"><span>ttl-security</span></label>
+</div></fieldset></div>
+  <div class="body" id="bgpsess-ttl"></div>
+  <figcaption>Each router is in an AS of its own. With ttl-security, the hop count is always set to the number of links to the peer. The rules are those of IOS, which accepts a TTL of 255 minus that count, or more.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Default</dt><dd>TTL 1, and the neighbor’s address must be on a connected network. If it isn’t, IOS stays Idle and sends nothing.</dd>
+<dt>ebgp-multihop n</dt><dd>TTL n, and no check for a connected network. The number is links, so a neighbor behind one router needs 2.</dd>
+<dt>disable-connected-check</dt><dd>Drops the check and leaves the TTL at 1. Enough for loopbacks on two routers that share a link, because a router doesn’t lower the TTL of a packet for its own loopback.</dd></dl>
+<dl><dt>ttl-security hops n</dt><dd>Sends 255 and drops what arrives below 255 − n. It covers multihop as well, so IOS doesn’t let you configure both.</dd>
+<dt>iBGP</dt><dd>Starts at 255 on IOS and needs none of this.</dd>
+<dt>Both ends</dt><dd>A neighbor that still sends with a TTL of 1 is dropped by a router with TTL security. Change both ends together.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>A TTL of 1 looks like protection and isn’t. It limits what you send. An attacker anywhere on the internet can choose a TTL that reaches you, and your router then spends CPU time on every forged SYN. Nobody can start above 255, though, and every router takes one off. So a high TTL on arrival can’t be faked from far away.</p></div>
+<div><p>TTL security proves distance and nothing else. A password proves that the sender knows the key, but the router has to compute a digest for each forged segment, which is work in itself. Use both. MD5 for TCP is old and has been replaced on paper by TCP-AO (RFC 5925), which allows better algorithms and key changes without a reset. Many peers still offer only MD5.</p></div></div>
+<p>Don’t use ebgp-multihop 255 because it always works. It hides the topology you think you have. When the direct link fails, the session may live on along a path across half a continent, while the routes it carries still point at the dead link.</p>
+<div class="check"><h3>R1 has “ttl-security hops 1” for its directly connected neighbor R2. R2 has nothing special configured. What happens?</h3><div>
+<button type="button" data-why="R1 judges R2’s packets by their TTL, and R2 sends with a TTL of 1.">The session comes up, but only R1 is protected</button>
+<button type="button" data-ok data-why="R2’s answer arrives with a TTL of 1, and R1 wants 254 or more. Both routers retry, and neither says a word about TTL. Set it in figure [[fig:bgpsess-ttl]].">It doesn’t come up</button>
+<button type="button" data-why="The packet is dropped before BGP sees it. There is nothing to warn about.">It comes up with a warning</button></div><output></output></div>
+</section>
+<section id="bgpsess-reset" data-nav="Resets"><h2>A new policy needs the routes again, not a new session</h2>
+<p>A router applies its inbound policy when a route arrives. Change the policy, and the routes that are already in the table stay as they were. You have to get them again, and there is a cheap way and an expensive way.</p><div class="two" style="margin-top:18px"><dl><dt>Hard reset</dt><dd>clear ip bgp 10.0.12.2 closes the TCP connection. Every route from that neighbor is gone at once, traffic moves or stops, and both sides load everything again. With a full internet table, that can take minutes. You also withdraw your routes from everybody behind the neighbor.</dd>
+<dt>Route refresh</dt><dd>clear ip bgp 10.0.12.2 soft in sends one small ROUTE-REFRESH message. The neighbor sends its routes again, and the new policy sees them. The session and the traffic stay up. Both sides must have listed the capability in their OPEN, and practically every router does.</dd></dl>
+<dl><dt>Outbound</dt><dd>clear ip bgp 10.0.12.2 soft out needs no help from the neighbor. The router runs its own routes through the policy and sends the result.</dd>
+<dt>A saved copy</dt><dd>IOS can keep every route as it was received, with soft-reconfiguration inbound. It costs memory. It is still useful for seeing what a neighbor sent before your policy touched it.</dd>
+<dt>Junos</dt><dd>Keeps received routes, rejected ones included, and applies a changed policy when you commit. You don’t need to clear anything.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>Learn the difference before you need it at night: clear ip bgp * resets every session on the router. The word soft at the end is the whole difference between a routine change and an outage.</p></div>
+<div><p>A refresh can’t change what the OPEN agreed on. A new hold time or a new address family needs a new session. With graceful restart, a neighbor may keep forwarding on the old routes in the meantime, if both sides have agreed to it.</p></div></div>
+<div class="check"><h3>You changed the inbound route map for a neighbor on IOS. The session is Established, but the table still shows the old local preference. What do you do?</h3><div>
+<button type="button" data-why="It works, and it also drops the session and every route from that neighbor.">clear ip bgp 10.0.12.2</button>
+<button type="button" data-ok data-why="The neighbor sends its routes again over the same session, and the new route map is applied to them. No traffic is lost.">clear ip bgp 10.0.12.2 soft in</button>
+<button type="button" data-why="A KEEPALIVE carries nothing. BGP sends a route once and then only when it changes, so nothing would happen for days.">Wait for the next KEEPALIVE</button></div><output></output></div>
+</section>
+<section id="bgpsess-config" data-nav="Configure"><h2>Configure it</h2>[[config:bgpsess-ebgp]]
+[[config:bgpsess-loop]]</section>
+<section id="bgpsess-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:bgp-basics]]: build eBGP and iBGP sessions across three ASs, then break them one line at a time.</li><li>[[nl:bfd-bgp]]: time the loss of a neighbor with the hold timer, then with BFD.</li><li>[[nl:debug-bgp-basics]]: every session is Established and traffic still fails.</li><li>[[nl:ipv6-bgp]]: carry IPv6 routes over an IPv4 session and see what the OPEN has to list.</li><li>[[rf:lab21_bgp_session_fsm_and_transport]]: write the state machine.</li></ul></section>

@@ -1,0 +1,27 @@
+title: iBGP between loopbacks
+intro: R1 again, now with an iBGP neighbor in AS 65001 at 10.255.0.2. An IGP such as OSPF carries both loopback addresses.
+== ios
+interface Loopback0 ## Stays up as long as the router does, whichever link fails.
+ ip address 10.255.0.1 255.255.255.255 ## The address that the other side has in its neighbor statement.
+router bgp 65001 ## R1’s own AS number.
+ neighbor 10.255.0.2 remote-as 65001 ## The same AS, so this is iBGP. The TTL starts at 255 and no multihop command is needed.
+ neighbor 10.255.0.2 update-source Loopback0 ## Send from the loopback. Without it, the packets carry the address of the outgoing interface and the other side refuses them.
+note: For eBGP between loopbacks, add neighbor 10.255.0.2 ebgp-multihop 2, or disable-connected-check if the two routers share a link.
+verify: show ip bgp neighbors 10.255.0.2 ## Local host should be 10.255.0.1. If it is a link address, update-source is missing.
+verify: show tcp brief ## Shows who opened the connection. The side with port 179 was called.
+== junos
+set interfaces lo0 unit 0 family inet address 10.255.0.1/32 ## The loopback.
+set routing-options autonomous-system 65001 ## R1’s own AS number.
+set protocols bgp group IBGP type internal ## An iBGP group. The peer AS is our own, so it isn’t configured.
+set protocols bgp group IBGP local-address 10.255.0.1 ## The equivalent of update-source, as an address.
+set protocols bgp group IBGP neighbor 10.255.0.2 ## The other loopback.
+note: An eBGP group between loopbacks needs multihop ttl 2 as well as local-address.
+verify: show bgp neighbor 10.255.0.2 ## Local and Peer show the addresses with their ports.
+== eos
+interface Loopback0 ## Stays up as long as the router does.
+   ip address 10.255.0.1/32 ## The address that the other side expects.
+router bgp 65001 ## R1’s own AS number.
+   neighbor 10.255.0.2 remote-as 65001 ## The same AS, so this is iBGP.
+   neighbor 10.255.0.2 update-source Loopback0 ## Send from the loopback.
+note: For eBGP between loopbacks, add neighbor 10.255.0.2 ebgp-multihop 2.
+verify: show ip bgp neighbors 10.255.0.2 ## Check the local address of the TCP connection.
