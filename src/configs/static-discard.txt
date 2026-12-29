@@ -1,0 +1,27 @@
+title: Default, discard and equal routes
+intro: A site that owns 10.1.0.0/16 has two uplinks of equal value. The discard route catches the part of the block that isn’t in use.
+== ios
+ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/1 10.0.12.2 ## One default route.
+ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/2 10.0.13.3 ## Another with the same distance, so both are installed and flows are shared.
+ip route 10.1.0.0 255.255.0.0 Null0 250 ## Drops traffic for unused parts of the block. The high distance lets a summary learned from a protocol win.
+note: IOS shares by source and destination address. The ip cef load-sharing algorithm command can add the ports.
+verify: show ip route 0.0.0.0 ## Two routing descriptor blocks, one for each next hop.
+verify: show ip cef exact-route 10.1.1.10 203.0.113.10 ## Which link this pair of addresses uses.
+verify: show ip route 10.1.200.1 ## An unused address should match 10.1.0.0/16 and Null0, not the default.
+== junos
+set routing-options static route 0.0.0.0/0 next-hop 10.0.12.2 ## One next hop.
+set routing-options static route 0.0.0.0/0 next-hop 10.0.13.3 ## Another for the same route. A second next-hop line adds to the first and doesn’t replace it.
+set routing-options static route 10.1.0.0/16 discard ## Drops without an ICMP message. “reject” would send one.
+set routing-options static route 10.1.0.0/16 preference 200 ## Lets a protocol’s route for the same prefix win.
+set policy-options policy-statement SHARE then load-balance per-packet ## In spite of the name, this shares by flow on current hardware.
+set routing-options forwarding-table export SHARE ## Without this, each prefix uses only one of its next hops.
+verify: show route 0.0.0.0/0 exact ## Both next hops, with one marked as selected.
+verify: show route forwarding-table destination 0.0.0.0/0 ## Both next hops should be here as well. If only one is, the policy is missing.
+verify: show route 10.1.200.1 ## An unused address should match 10.1.0.0/16, Discard.
+== eos
+ip route 0.0.0.0/0 10.0.12.2 ## One default route.
+ip route 0.0.0.0/0 10.0.13.3 ## Another with the same distance. Both are installed.
+ip route 10.1.0.0/16 Null0 250 ## Drops traffic for unused parts of the block.
+note: The fields in the hash depend on the switch platform.
+verify: show ip route 0.0.0.0/0 ## Two next hops under one route.
+verify: show ip route 10.1.200.1 ## An unused address should match 10.1.0.0/16 and Null0.

@@ -1,0 +1,38 @@
+title: Floating static with a probe to the far end
+intro: This is R1 in the last figure. The primary default points to R2 and depends on a probe of 10.0.99.1, which is R4, beyond the provider. The backup points to R3.
+== ios
+ip sla 1 ## A probe that runs on this router. Only R1 needs it. The target just has to answer pings.
+ icmp-echo 10.0.99.1 source-interface GigabitEthernet0/1 ## Pick a target beyond the provider’s core that is meant to answer pings. This option sets the source address. It doesn’t choose the path.
+  threshold 1000 ## In milliseconds. Set it before the timeout, because it may not be larger than the timeout and the default is 5000.
+  timeout 1000 ## No answer after 1000 ms counts as a failed probe.
+  frequency 5 ## Seconds between probes. The default is 60, which is slow for failover.
+ip sla schedule 1 life forever start-time now ## Without this line the probe never runs, and the tracked route never goes in.
+track 1 ip sla 1 reachability ## Turns the probe’s result into up or down. “reachability” ignores a slow answer. “state” would count it as a failure.
+ delay down 6 up 10 ## Wait before believing a change. With a probe every 5 seconds, 6 means that two in a row have to fail.
+ip route 10.0.99.1 255.255.255.255 GigabitEthernet0/1 10.0.12.2 ## Pins the probe to the primary path. Without it, the probe succeeds over the backup and the route flaps.
+ip route 10.0.99.1 255.255.255.255 Null0 250 ## If Gi0/1 goes down, the pin above leaves the table. This drops the probe instead of letting it follow the backup default.
+ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/1 10.0.12.2 track 1 ## Primary, with distance 1. In the table only while track 1 is up. Interface and next hop together, so that it can’t resolve through the backup.
+ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/2 10.0.13.3 250 ## Backup. 250 is higher than any protocol’s default, so it floats behind all of them. Don’t use 255: that is never installed.
+note: Users can’t reach 10.0.99.1 while the primary is down, because the pin doesn’t move. Don’t probe an address that anyone needs.
+verify: show track 1 ## Up or down, when it last changed, and which routes depend on it.
+verify: show ip sla statistics 1 ## The latest return code and the number of successes and failures.
+verify: show ip route static ## Which default is in the table. The other one is only in the configuration.
+verify: show ip route track-table ## Every tracked static route and the state of its object.
+== junos
+set routing-options static route 0.0.0.0/0 qualified-next-hop 10.0.12.2 preference 5 ## Primary. 5 is the default for static routes on Junos.
+set routing-options static route 0.0.0.0/0 qualified-next-hop 10.0.13.3 preference 200 ## Backup, above BGP’s 170. This one handles a dead local link.
+set services rpm probe HQ test PING probe-type icmp-ping ## Real-time performance monitoring (RPM) is the Junos counterpart of IP SLA.
+set services rpm probe HQ test PING target address 10.0.99.1 ## R4, beyond the provider.
+set services rpm probe HQ test PING probe-count 3 ## Three pings in each test.
+set services rpm probe HQ test PING probe-interval 1 ## One second between pings.
+set services rpm probe HQ test PING test-interval 5 ## Five seconds between tests.
+set services rpm probe HQ test PING thresholds successive-loss 3 ## Three lost pings in a row fail the test.
+set services rpm probe HQ test PING destination-interface ge-0/0/1.0 ## Goes with the next hop below.
+set services rpm probe HQ test PING next-hop 10.0.12.2 ## Pins the probe to the primary path, so no host route is needed.
+set services ip-monitoring policy WAN match rpm-probe HQ ## Watches the probe.
+set services ip-monitoring policy WAN then preferred-route route 0.0.0.0/0 next-hop 10.0.13.3 ## While the probe fails, adds a better default to R3. It is withdrawn when the probe recovers.
+note: IP monitoring is a feature of SRX firewalls. It works the other way around from IOS: the primary stays where it is, and a better route is added on top. On other Junos routers, use BFD, or an event script that reacts to RPM.
+verify: show services rpm probe-results ## Round-trip times and losses.
+verify: show services ip-monitoring status ## The policy’s state, and whether its route has been applied.
+verify: show route 0.0.0.0/0 exact ## Every candidate, with an asterisk on the active one.
+== eos none: We found no documented probe on EOS that controls a static route. Connectivity Monitor measures whether an address is reachable, but we found nothing that ties it to a route. The closest tool is track bfd, in the next example, and it checks only the next hop. To react to a failure farther away, run BGP with the provider or script the change.

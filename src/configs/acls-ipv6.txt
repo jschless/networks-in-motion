@@ -1,0 +1,51 @@
+title: An IPv6 list on a user VLAN, with anti-spoofing
+intro: This list is inbound on the gateway of VLAN 10. It lets the hosts find their gateway, and then accepts only packets that carry a source address from this VLAN. The prefix is 2001:db8:10::/64.
+== ios
+ipv6 access-list USERS6-IN ## IPv6 lists always have a name, and there is only the extended kind.
+ sequence 10 deny icmp any any router-advertisement ## A host has no business announcing itself as a router. This protects R1 only. The other hosts need RA guard on the switch.
+ sequence 20 permit icmp any any nd-ns ## Neighbor solicitation. IPv6 has no ARP, so blocking this blocks the VLAN. The source is empty while a host checks a new address, so use any.
+ sequence 30 permit icmp any any nd-na ## Neighbor advertisement, the answer.
+ sequence 40 permit icmp any any router-solicitation ## Lets a new host ask for the gateway at once. No implicit rule covers this one.
+ sequence 50 permit udp FE80::/10 eq 546 any eq 547 ## DHCPv6 requests, sent from the link-local address.
+ sequence 60 permit ipv6 2001:DB8:10::/64 any ## Everything else must come from this VLAN’s prefix. That is the anti-spoofing.
+ sequence 70 deny ipv6 any any log ## This line overrides the implicit permits for neighbor discovery. Without lines 20 and 30, it would cut off the VLAN.
+interface Vlan10
+ ipv6 traffic-filter USERS6-IN in ## Not “access-group”, which is the IPv4 command.
+note: If you route multicast on this VLAN, also permit MLD, which hosts send from their link-local address.
+note: For IPv4, permit ip 10.0.10.0 0.0.0.255 any does the same job, with a line before it for DHCP from 0.0.0.0. Unicast RPF gets the same result from the routing table and needs no list.
+verify: show ipv6 access-list USERS6-IN ## Matches on line 70 show spoofed or misconfigured sources.
+verify: show ipv6 neighbors Vlan10 ## Entries stuck in INCMP mean that neighbor discovery is being dropped.
+== junos
+set firewall family inet6 filter USERS6-IN term NO-RA from next-header icmp6 ## The protocol number is in the next header field.
+set firewall family inet6 filter USERS6-IN term NO-RA from icmp-type router-advertisement ## Hosts don’t send these.
+set firewall family inet6 filter USERS6-IN term NO-RA then discard ## Dropped in silence.
+set firewall family inet6 filter USERS6-IN term ND from next-header icmp6 ## Neighbor discovery is ICMPv6.
+set firewall family inet6 filter USERS6-IN term ND from icmp-type neighbor-solicit ## Junos adds no implicit permits for these, so this term is essential.
+set firewall family inet6 filter USERS6-IN term ND from icmp-type neighbor-advertisement ## The answer to a solicitation.
+set firewall family inet6 filter USERS6-IN term ND from icmp-type router-solicit ## Lets a new host ask for the gateway.
+set firewall family inet6 filter USERS6-IN term ND then accept ## Accepts and stops.
+set firewall family inet6 filter USERS6-IN term DHCP from source-address fe80::/10 ## The link-local source.
+set firewall family inet6 filter USERS6-IN term DHCP from next-header udp ## DHCPv6 runs on UDP.
+set firewall family inet6 filter USERS6-IN term DHCP from destination-port 547 ## The server and relay port.
+set firewall family inet6 filter USERS6-IN term DHCP then accept ## Accepts and stops.
+set firewall family inet6 filter USERS6-IN term OWN from source-address 2001:db8:10::/64 ## The anti-spoofing test.
+set firewall family inet6 filter USERS6-IN term OWN then accept ## Accepts and stops.
+set firewall family inet6 filter USERS6-IN term REST then count USERS6-SPOOFED ## Counts what is left.
+set firewall family inet6 filter USERS6-IN term REST then discard ## The default, written down.
+set interfaces irb unit 10 family inet6 filter input USERS6-IN ## Applied to IPv6 only. IPv4 on the same interface isn’t filtered.
+verify: show firewall filter USERS6-IN ## The counter for spoofed packets.
+verify: show ipv6 neighbors ## Hosts in VLAN 10 should be listed as reachable or stale.
+== eos
+ipv6 access-list USERS6-IN ## IPv6 lists always have a name, and there is only the extended kind.
+   counters per-entry ## Turns the counters on.
+   10 deny icmpv6 any any 134 ## Type 134 is a router advertisement. Hosts don’t send these.
+   20 permit icmpv6 any any 135 ## Neighbor solicitation. EOS installs its own rules for neighbor discovery in every IPv6 list. These lines say so openly.
+   30 permit icmpv6 any any 136 ## Neighbor advertisement, the answer.
+   40 permit icmpv6 any any 133 ## Router solicitation. Lets a new host ask for the gateway.
+   50 permit udp fe80::/10 eq 546 any eq 547 ## DHCPv6 requests.
+   60 permit ipv6 2001:db8:10::/64 any ## The anti-spoofing test.
+   70 deny ipv6 any any log ## Everything else, counted and logged.
+interface Vlan10
+   ipv6 access-group USERS6-IN in ##! The same command as for IPv4, unlike IOS.
+verify: show ipv6 access-lists USERS6-IN ## Matches on each line.
+verify: show ipv6 neighbors ## Hosts in VLAN 10 should have a MAC address.

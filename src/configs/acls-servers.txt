@@ -1,0 +1,65 @@
+title: An extended list that protects a server VLAN
+intro: The list goes outbound on the gateway of VLAN 20, so it sees everything on its way to the servers, whichever interface it came in through. Traffic from the servers isn’t filtered here, only its replies. In these examples, 10.0.20.10 is the web server, 10.0.10.5 is the admin’s computer and 10.0.30.10 is the DNS server.
+== ios
+ip access-list extended SERVERS-OUT
+ 10 permit tcp 10.0.10.0 0.0.0.255 host 10.0.20.10 eq 443 ## The numbers are there so that you can insert a line later. The mask is a wildcard: 1 bits are ignored.
+ 20 permit tcp host 10.0.10.5 10.0.20.0 0.0.0.255 eq 22 ## SSH from one computer only.
+ 30 permit tcp any 10.0.20.0 0.0.0.255 established ## Answers to connections that the servers opened. It accepts any TCP packet with ACK or RST set, forged ones too.
+ 40 permit udp host 10.0.30.10 eq domain 10.0.20.0 0.0.0.255 ## DNS answers. UDP has no flags, so match the source port. This also admits any other UDP packet from that port.
+ 50 permit icmp any 10.0.20.0 0.0.0.255 unreachable ## All of type 3, including code 4, which path MTU discovery needs.
+ 60 permit icmp any 10.0.20.0 0.0.0.255 time-exceeded ## So that traceroute from a server works.
+ 70 permit icmp 10.0.0.0 0.255.255.255 10.0.20.0 0.0.0.255 echo ## Pings from inside.
+ 80 permit icmp any 10.0.20.0 0.0.0.255 echo-reply ## Answers to the servers’ own pings.
+ 90 deny ip any any log ## The implicit deny does the same without a counter or a log entry. Logged packets are handled by the CPU, so watch it.
+interface Vlan20
+ ip access-group SERVERS-OUT out ## Write the list first and apply it last. Until the list has a line, IOS lets everything through.
+note: The deny answers with ICMP type 3 code 13, limited to one every half second by default. The interface command no ip unreachables silences it, but also stops “fragmentation needed”.
+verify: show ip access-lists SERVERS-OUT ## Matches on each line. On Catalyst switches the hardware does the filtering, and these counters may miss most of it.
+verify: show ip interface Vlan20 | include access list ## Confirms the name and the direction. A misspelled name shows up here.
+== junos
+set firewall family inet filter SERVERS-OUT term WEB from source-address 10.0.10.0/24 ## A filter belongs to one address family. This one never sees IPv6, which needs its own filter.
+set firewall family inet filter SERVERS-OUT term WEB from destination-address 10.0.20.10/32 ## Prefix lengths, not wildcard masks. Different conditions in a term must all match.
+set firewall family inet filter SERVERS-OUT term WEB from protocol tcp ## Always state the protocol with a port. Junos doesn’t add it for you.
+set firewall family inet filter SERVERS-OUT term WEB from destination-port https ## Only the first fragment of a packet has ports to match.
+set firewall family inet filter SERVERS-OUT term WEB then accept ## Accepts and stops. New terms go at the end, so use insert to move them.
+set firewall family inet filter SERVERS-OUT term SSH from source-address 10.0.10.5/32 ## The admin’s computer.
+set firewall family inet filter SERVERS-OUT term SSH from protocol tcp ## SSH runs on TCP.
+set firewall family inet filter SERVERS-OUT term SSH from destination-port ssh ## Port 22. No destination address is given, because everything leaving this interface goes to VLAN 20.
+set firewall family inet filter SERVERS-OUT term SSH then accept ## Accepts and stops.
+set firewall family inet filter SERVERS-OUT term REPLIES from protocol tcp ## Needed with the next line.
+set firewall family inet filter SERVERS-OUT term REPLIES from tcp-established ## ACK or RST is set. The same weak test as on IOS.
+set firewall family inet filter SERVERS-OUT term REPLIES then accept ## Accepts and stops.
+set firewall family inet filter SERVERS-OUT term DNS from source-address 10.0.30.10/32 ## The DNS server.
+set firewall family inet filter SERVERS-OUT term DNS from protocol udp ## DNS answers over UDP.
+set firewall family inet filter SERVERS-OUT term DNS from source-port domain ## Port 53 is the source port in an answer.
+set firewall family inet filter SERVERS-OUT term DNS then accept ## Accepts and stops.
+set firewall family inet filter SERVERS-OUT term ICMP from protocol icmp ## The useful ICMP types follow.
+set firewall family inet filter SERVERS-OUT term ICMP from icmp-type unreachable ## Includes the message that path MTU discovery needs.
+set firewall family inet filter SERVERS-OUT term ICMP from icmp-type time-exceeded ## A second value for the same condition is an alternative, not an extra requirement.
+set firewall family inet filter SERVERS-OUT term ICMP from icmp-type echo-request ## Pings to the servers. Unlike the other two examples, this allows them from anywhere.
+set firewall family inet filter SERVERS-OUT term ICMP from icmp-type echo-reply ## Answers to the servers’ own pings.
+set firewall family inet filter SERVERS-OUT term ICMP then accept ## Accepts and stops.
+set firewall family inet filter SERVERS-OUT term REST then count SERVERS-DENIED ## Junos has no counters unless you ask for them.
+set firewall family inet filter SERVERS-OUT term REST then syslog ## Logs what is dropped.
+set firewall family inet filter SERVERS-OUT term REST then discard ## Drops in silence. Use reject instead to send the ICMP message. Without this term, the default is also discard.
+set interfaces irb unit 20 family inet filter output SERVERS-OUT ## The gateway of VLAN 20, toward the servers.
+note: Use commit confirmed when you change a filter on the way to the device. If you lock yourself out, Junos goes back by itself.
+verify: show firewall filter SERVERS-OUT ## The value of each counter you defined.
+verify: show interfaces filters irb.20 ## Which filter is applied, and in which direction.
+== eos
+ip access-list SERVERS-OUT
+   counters per-entry ## Without this, there are no matches to look at.
+   10 permit tcp 10.0.10.0/24 host 10.0.20.10 eq https ## EOS accepts a prefix length or a wildcard mask.
+   20 permit tcp host 10.0.10.5 10.0.20.0/24 eq ssh ## SSH from one computer only.
+   30 permit tcp any 10.0.20.0/24 established ## ACK or RST is set. Not stateful here either.
+   40 permit udp host 10.0.30.10 eq domain 10.0.20.0/24 ## DNS answers.
+   50 permit icmp any 10.0.20.0/24 unreachable ## Includes the message that path MTU discovery needs.
+   60 permit icmp any 10.0.20.0/24 time-exceeded ## For traceroute.
+   70 permit icmp 10.0.0.0/8 10.0.20.0/24 echo ## Pings from inside.
+   80 permit icmp any 10.0.20.0/24 echo-reply ## Answers to the servers’ own pings.
+   90 deny ip any any log ## Counted and logged. The implicit deny does neither.
+interface Vlan20
+   ip access-group SERVERS-OUT out ## Outbound lists use separate hardware tables, and support varies by platform.
+note: EOS applies a list when you leave the list’s configuration mode, not line by line. abort discards what you typed.
+verify: show ip access-lists SERVERS-OUT ## Matches on each line, and when the last one was.
+verify: show ip access-lists SERVERS-OUT summary ## Compare “Configured on” with “Active on”. If they differ, the hardware didn’t take the list.

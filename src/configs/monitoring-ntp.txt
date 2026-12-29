@@ -1,0 +1,38 @@
+title: NTP from four authenticated servers
+intro: This is R1 as a client. The servers are 10.0.9.123 to 10.0.9.126, and all of them use the same key 1.
+== ios
+ntp authentication-key 1 hmac-sha2-256 Time4all ## The key number and the key must be the same on the server. Older releases know only md5.
+ntp trusted-key 1 ## Allows this key to vouch for a time source. Without this line, the key exists and isn’t accepted.
+ntp authenticate ## Turns the check on. Without it, R1 would still accept time from a source that has no valid key.
+ntp source Loopback0 ## Requests leave from one stable address, so the server’s access list needs one entry.
+ntp server 10.0.9.123 key 1 prefer ## Signs requests to this server and expects signed replies. “prefer” breaks a tie between good sources.
+ntp server 10.0.9.124 key 1 ## A second source. With two that disagree, R1 can’t tell which one is wrong.
+ntp server 10.0.9.125 key 1 ## A third. Now two can outvote one.
+ntp server 10.0.9.126 key 1 ## A fourth keeps the majority when one of them is down for maintenance.
+note: A device also answers NTP requests once it is synchronized. Limit who may ask with ntp access-group.
+verify: show ntp associations ## An asterisk marks the source in use. Reach is octal: 377 means that the last eight polls were answered, 0 that none was.
+verify: show ntp status ## Expect “Clock is synchronized” and a stratum one higher than the server’s.
+verify: show ntp associations detail ## Look for “authenticated” next to each server.
+== junos
+set system ntp authentication-key 1 type sha256 value Time4all ##! Junos accepts md5, sha1 and sha256. The server must use the same type.
+set system ntp trusted-key 1 ## Junos rejects a key that isn’t listed here.
+set system ntp server 10.0.9.123 key 1 prefer ## A key on the server line is what makes Junos authenticate. There is no separate switch for it.
+set system ntp server 10.0.9.124 key 1 ## The second source.
+set system ntp server 10.0.9.125 key 1 ## The third source, so that a majority exists.
+set system ntp server 10.0.9.126 key 1 ## The fourth source.
+set system ntp source-address 10.0.0.1 ## The loopback address, as the source of the requests.
+note: If the clock is far off, set it once by hand with the operational command set date ntp and a server address.
+verify: show ntp associations ## An asterisk marks the source in use. The delay and offset columns are in milliseconds.
+verify: show ntp status ## Look for sync_ntp and a stratum below 16.
+== eos
+ntp authentication-key 1 sha1 Time4all ## EOS offers md5 and sha1.
+ntp trusted-key 1 ## Allows key 1.
+ntp authenticate ## Turns the check on. Some releases also have “ntp authenticate servers”, which checks servers only.
+ntp local-interface Loopback0 ##! The source of the requests. IOS XE calls this “ntp source”.
+ntp server 10.0.9.123 prefer key 1 ## The preferred source.
+ntp server 10.0.9.124 key 1 ## The second source.
+ntp server 10.0.9.125 key 1 ## The third source, so that a majority exists.
+ntp server 10.0.9.126 key 1 ## The fourth source.
+note: The key types differ between platforms. If one server feeds all three, give it a key of each type, with its own number.
+verify: show ntp associations ## An asterisk marks the source in use.
+verify: show ntp status ## Expect “synchronised” and the remaining offset.

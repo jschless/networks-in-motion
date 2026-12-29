@@ -1,0 +1,56 @@
+title: A DHCP server for VLAN 10
+intro: This is S1 at 10.0.99.5, with a range of 100 addresses, 8-hour leases and a fixed address for a printer. The clients are behind the relay, not on the server’s own subnet.
+== ios
+ip dhcp excluded-address 10.0.10.1 10.0.10.20 ## IOS gives out the whole subnet unless you exclude addresses. Do this first, or the first client may get the gateway’s address.
+ip dhcp excluded-address 10.0.10.121 10.0.10.254 ## The rest of the subnet, for a second server or for fixed addresses.
+ip dhcp pool VLAN10 ## The name is only a label.
+ network 10.0.10.0 255.255.255.0 ## The scope. A Discover with a giaddr in this subnet uses this pool. Nothing ties it to an interface.
+ default-router 10.0.10.1 ## Option 3. Use the virtual address if the gateway is a pair.
+ dns-server 10.0.99.53 ## Option 6.
+ domain-name example.com ## Option 15.
+ lease 0 8 ## Days, then hours. The default is one day.
+ip dhcp pool PRINTER ## A second pool, for one device.
+ host 10.0.10.15 255.255.255.0 ## A reservation. It needs a pool of its own and takes the other options from the pool above.
+ client-identifier 0102.0000.0000.50 ## 01 for Ethernet, then the MAC address. This has to match option 61 exactly.
+interface GigabitEthernet0/0
+ ip address 10.0.99.5 255.255.255.0 ## The server’s own address, which it sends in option 54.
+ip route 0.0.0.0 0.0.0.0 10.0.99.1 ## Replies go to giaddr, 10.0.10.1. Without a route there, S1 makes offers that nobody gets.
+verify: show ip dhcp binding ## Who has which address, and until when.
+verify: show ip dhcp pool ## Leased addresses against the total. This is where an exhausted scope shows.
+verify: show ip dhcp conflict ## Addresses the server has set aside. They don’t return by themselves.
+verify: show ip dhcp server statistics ## Compare Discovers, Offers, Requests and ACKs to see where the exchange stops.
+== junos
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.99.5/24 ## The server’s own address.
+set system services dhcp-local-server group USERS interface ge-0/0/0.0 ## The interface where requests arrive. Relayed ones arrive here too.
+set access address-assignment pool VLAN10 family inet network 10.0.10.0/24 ## The scope. giaddr has to be in this subnet.
+set access address-assignment pool VLAN10 family inet range CLIENTS low 10.0.10.21 ## Junos gives out only what the range contains, so there is nothing to exclude.
+set access address-assignment pool VLAN10 family inet range CLIENTS high 10.0.10.120 ## The last address of the range.
+set access address-assignment pool VLAN10 family inet dhcp-attributes router 10.0.10.1 ## Option 3.
+set access address-assignment pool VLAN10 family inet dhcp-attributes name-server 10.0.99.53 ## Option 6.
+set access address-assignment pool VLAN10 family inet dhcp-attributes domain-name example.com ## Option 15.
+set access address-assignment pool VLAN10 family inet dhcp-attributes maximum-lease-time 28800 ## In seconds. This is 8 hours.
+set access address-assignment pool VLAN10 family inet host PRINTER hardware-address 02:00:00:00:00:50 ## A reservation by MAC address. No 01 in front.
+set access address-assignment pool VLAN10 family inet host PRINTER ip-address 10.0.10.15 ## The address the printer always gets.
+set routing-options static route 0.0.0.0/0 next-hop 10.0.99.1 ## The way back to giaddr.
+note: Older devices use set system services dhcp with a different structure. The two can’t run together.
+verify: show dhcp server binding ## Address, MAC address, time left and state for each client.
+verify: show dhcp server statistics ## Counts for each message type.
+== eos
+interface Ethernet1
+   no switchport ## Makes this a routed port.
+   ip address 10.0.99.5/24 ## The server’s own address.
+   dhcp server ipv4 ## The server listens only on interfaces with this line.
+dhcp server ## Everything below belongs to the server.
+   lease time ipv4 0 days 8 hours 0 minutes ##! For all IPv4 subnets. A subnet can have its own value.
+   dns server ipv4 10.0.99.53 ##! Option 6.
+   dns domain name ipv4 example.com ##! Option 15.
+   subnet 10.0.10.0/24 ##! The scope. Subnets must not overlap, or EOS disables them.
+      range 10.0.10.21 10.0.10.120 ##! Only these are given out. The range has to be inside the subnet.
+      default-gateway 10.0.10.1 ##! Option 3.
+      reservations ##! Fixed addresses for this subnet.
+         mac-address 0200.0000.0050 ##! The printer.
+            ipv4-address 10.0.10.15 ##! The address it always gets.
+ip route 0.0.0.0/0 10.0.99.1 ## The way back to giaddr.
+note: EOS has had a DHCP server since 4.22.1, and it isn’t on every platform. Check that your release answers relayed requests before you build on it.
+verify: show dhcp server ipv4 ## Whether the server is active on the interface, and why a subnet is disabled.
+verify: show dhcp server leases ## Who has which address.

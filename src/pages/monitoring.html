@@ -1,0 +1,112 @@
+<!--{"plane": "ctl", "title": "Watching the network: NTP, syslog, SNMP and NetFlow", "short": "Monitoring: NTP, syslog, SNMP, NetFlow", "blurb": "Why every device needs the same clock, and what syslog, SNMP and NetFlow each reveal and miss about the same incident.", "lead": "No tool sees everything. Each one answers a different question, and they only add up to a story if the clocks agree.", "leaves": "The NTP figure corrects the clock after one exchange and in one step. A real client takes several samples, compares its sources, and slews small errors away over minutes. The digest is SHA-1 over key and header, and other key types differ. In the incident figure, only R1 reports, link changes are noticed at once, and rates ignore Ethernet headers. The clock stands still while a message travels. Each NetFlow packet there carries its template, which real exporters send less often. The flow figure samples exactly every 1000th packet, repeats its template after 150 seconds to keep the figure short, and doesn’t close a TCP flow early at FIN. SNMP version 3 and IPFIX packets aren’t shown. Device output imitates IOS and hasn’t been compared with a device.", "scripts": ["monitoring", "monitoring-packets", "figs/monitoring-ntp", "figs/monitoring-incident", "figs/monitoring-flow"]}-->
+<section id="monitoring-clock" data-nav="Time"><h2>First, one clock for everyone</h2>
+<p>To find a cause, you put events from many devices in order. If their clocks disagree, the effect can come before the cause. The Network Time Protocol (NTP) fixes that over an ordinary network, with four timestamps and one assumption.</p><figure aria-labelledby="monitoring-ntp-t">
+  <div class="fighead" id="monitoring-ntp-set"><h3 id="monitoring-ntp-t">Ask for the time <small>Figure [[fig:monitoring-ntp]]. Set R1’s error and the delay each way. Then make the way back slower than the way out, and see what NTP can’t notice.</small></h3>
+<fieldset><legend>R1’s clock</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-ntp-err" id="monitoring-ntp-err0" value="0"><span>Right</span></label>
+<label><input type="radio" name="monitoring-ntp-err" id="monitoring-ntp-err1" value="40" checked><span>40 ms fast</span></label>
+<label><input type="radio" name="monitoring-ntp-err" id="monitoring-ntp-err2" value="-3000"><span>3 s slow</span></label>
+<label><input type="radio" name="monitoring-ntp-err" id="monitoring-ntp-err3" value="-1217000"><span>20 min slow</span></label>
+</div></fieldset><fieldset><legend>Way out</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-ntp-out" id="monitoring-ntp-out0" value="10" checked><span>10 ms</span></label>
+<label><input type="radio" name="monitoring-ntp-out" id="monitoring-ntp-out1" value="30"><span>30 ms</span></label>
+<label><input type="radio" name="monitoring-ntp-out" id="monitoring-ntp-out2" value="90"><span>90 ms</span></label>
+</div></fieldset><fieldset><legend>Way back</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-ntp-back" id="monitoring-ntp-back0" value="10"><span>10 ms</span></label>
+<label><input type="radio" name="monitoring-ntp-back" id="monitoring-ntp-back1" value="30"><span>30 ms</span></label>
+<label><input type="radio" name="monitoring-ntp-back" id="monitoring-ntp-back2" value="90" checked><span>90 ms</span></label>
+</div></fieldset><fieldset><legend>The server</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-ntp-server" id="monitoring-ntp-server0" value="good" checked><span>Good</span></label>
+<label><input type="radio" name="monitoring-ntp-server" id="monitoring-ntp-server1" value="none"><span>Not synchronized</span></label>
+<label><input type="radio" name="monitoring-ntp-server" id="monitoring-ntp-server2" value="wrong"><span>45 s slow</span></label>
+</div></fieldset><fieldset><legend>Authentication</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-ntp-auth" id="monitoring-ntp-auth0" value="off" checked><span>Off</span></label>
+<label><input type="radio" name="monitoring-ntp-auth" id="monitoring-ntp-auth1" value="match"><span>Keys match</span></label>
+<label><input type="radio" name="monitoring-ntp-auth" id="monitoring-ntp-auth2" value="differ"><span>Keys differ</span></label>
+</div></fieldset></div>
+  <div class="body" id="monitoring-ntp"></div>
+  <figcaption>The Out and Back lanes are drawn to scale. Times beside the ladder show seconds only, and the table has the rest. The bottom lane is R1’s true error, which no device knows.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>T1 and T4 come from R1’s clock, T2 and T3 from the server’s. The time that the server spends is known, so the round trip is <code>(T4 − T1) − (T3 − T2)</code>. The offset is <code>((T2 − T1) + (T3 − T4)) / 2</code>.</p><p>That formula splits the delay in half. If one direction is slower, half the difference goes into the clock, and nothing reports it: the offset reads zero. It happens when the two directions take different paths, or when one direction has a full queue. To see it, compare with a clock that doesn’t depend on the network, such as GPS.</p></div><div><p>Stratum is the distance from a reference clock. A server with a GPS receiver is stratum 1, its clients are stratum 2, and so on down to 15. 16 means not synchronized. Stratum says nothing about quality: a nearby stratum 3 server can serve you better than a distant stratum 1.</p><p>A client doesn’t simply trust the lowest stratum. It first drops sources that disagree with the majority, which it calls falsetickers. That takes at least three sources, and four if one may be down. With two, neither can be proven wrong.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>Reach is 0</dt><dd>No valid answer has arrived. Look at the path, then at UDP port 123 in access lists, then at the source address and the key.</dd>
+<dt>Reach is 377, but no asterisk</dt><dd>The answers arrive, and R1 refuses to follow. The server may not be synchronized itself, or it may be too far from its own reference: half the root delay plus the dispersion is too large.</dd></dl>
+<dl><dt>The clock is far off</dt><dd>Small errors are slewed: the clock runs slightly fast or slow until it fits. Above 128 ms, it is usually stepped. Above 1000 seconds, the reference implementation gives up, except at startup if you allow it.</dd>
+<dt>What authentication proves</dt><dd>That the answer comes from someone who has the key, and that nobody changed it. It doesn’t prove that the time is right. The trap in exams and in practice: the key needs three things, the key itself, <code>trusted-key</code>, and a reference on the server line.</dd></dl></div>
+<div class="check"><h3>R1 shows an offset of 0.000 ms and an asterisk. A GPS clock in the same rack says that R1 is 25 ms off. What explains it?</h3><div>
+<button type="button" data-ok data-why="NTP puts half of the difference into the clock and then sees no offset at all. Set 10 ms out and 90 ms back in figure [[fig:monitoring-ntp]] for a larger case.">The delay differs by 50 ms between the directions</button>
+<button type="button" data-why="A long delay is harmless as long as it is equal in both directions. The formula removes it.">The round trip is 25 ms</button>
+<button type="button" data-why="Then R1 wouldn’t follow the server, and there would be no asterisk.">The key isn’t trusted</button></div><output></output></div>
+</section>
+<section id="monitoring-witness" data-nav="Four witnesses"><h2>One incident, four witnesses</h2>
+<p>Syslog and traps speak when something changes. Polling asks on a schedule. NetFlow describes the traffic. Play one incident and compare what the monitoring server M knows from each.</p><figure aria-labelledby="monitoring-incident-t">
+  <div class="fighead" id="monitoring-incident-set"><h3 id="monitoring-incident-t">What does M find out? <small>Figure [[fig:monitoring-incident]]. Choose what goes wrong, then change how M looks. Click R1 or R2 for its own view. Pause and open any message.</small></h3>
+<fieldset><legend>What happens</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-incident-what" id="monitoring-incident-what0" value="flood" checked><span>C floods the link</span></label>
+<label><input type="radio" name="monitoring-incident-what" id="monitoring-incident-what1" value="flap"><span>The link flaps</span></label>
+</div></fieldset><fieldset><legend>M polls every</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-incident-poll" id="monitoring-incident-poll0" value="30"><span>30 s</span></label>
+<label><input type="radio" name="monitoring-incident-poll" id="monitoring-incident-poll1" value="60" checked><span>1 min</span></label>
+<label><input type="radio" name="monitoring-incident-poll" id="monitoring-incident-poll2" value="300"><span>5 min</span></label>
+</div></fieldset><fieldset><legend>Counter</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-incident-bits" id="monitoring-incident-bits0" value="32" checked><span>32 bits</span></label>
+<label><input type="radio" name="monitoring-incident-bits" id="monitoring-incident-bits1" value="64"><span>64 bits</span></label>
+</div></fieldset><fieldset><legend>First report</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-incident-lost" id="monitoring-incident-lost0" value="none" checked><span>Arrives</span></label>
+<label><input type="radio" name="monitoring-incident-lost" id="monitoring-incident-lost1" value="trap"><span>Is lost</span></label>
+<label><input type="radio" name="monitoring-incident-lost" id="monitoring-incident-lost2" value="inform"><span>Is lost, informs on</span></label>
+</div></fieldset><fieldset><legend>R1’s clock</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-incident-clock" id="monitoring-incident-clock0" value="right" checked><span>Right</span></label>
+<label><input type="radio" name="monitoring-incident-clock" id="monitoring-incident-clock1" value="slow"><span>17 min slow</span></label>
+</div></fieldset></div>
+  <div class="body" id="monitoring-incident"></div>
+  <figcaption>The link between R1 and R2 is GigabitEthernet0/1 on both routers, ifIndex 2 on R1. A sends 80 Mb/s to B all the time. The number on R1 is its own clock. In the Poll lane, a dashed bar with a question mark is a wrong rate. Hatched marks in the other lanes are lost messages.</figcaption>
+</figure>
+<h3 style="margin-top:18px">Syslog: what happened, in words</h3>
+<div class="two" style="margin-top:18px"><div><p>Each message has a severity from 0 to 7: emergency, alert, critical, error, warning, notice, informational, debug. Lower is worse. <code>logging trap informational</code> sends level 6 and everything below it, so 0 to 6.</p><p>The packet starts with one number, PRI: facility × 8 + severity. IOS uses facility local7, number 23, so an error is 187. To decode 189, divide by 8: 23, remainder 5, a notice. The facility is only a label for sorting. Give it a meaning, such as one per device type, or ignore it.</p></div><div><p>Syslog normally uses UDP port 514, so messages get lost, and most easily in an outage. If the only way to the server is through the failed link, the message about the failure never gets out. Keep a local buffer, number the messages, and give the server a path of its own. Many platforms can also use TCP or TLS.</p><p>Silence isn’t good news either. A flood, a full queue or a slow application changes no state, so nothing is logged. A dead router logs nothing at all.</p></div></div>
+<div class="check"><h3>A message arrives with PRI 165. What is its severity?</h3><div>
+<button type="button" data-ok data-why="165 = 20 × 8 + 5. The facility is 20, local4, and the severity is the remainder.">5, notice</button>
+<button type="button" data-why="20 is the facility, local4. The severity is what is left after 20 × 8 = 160.">4, warning</button>
+<button type="button" data-why="The arithmetic is the same for every sender. Only the choice of facility differs.">It depends on the platform</button></div><output></output></div>
+<h3 style="margin-top:18px">SNMP: numbers from a tree</h3>
+<div class="two" style="margin-top:18px"><div><p>An SNMP manager asks, and an agent on the device answers on UDP port 161. Everything that can be asked has an address in one worldwide tree, an object identifier (OID). A MIB is the file that gives names to a branch. <code>1.3.6.1.2.1.2.2.1.8.2</code> is <code>ifOperStatus</code> for interface 2: under <code>1.3.6.1.2.1</code> are the standard MIBs, under <code>1.3.6.1.4.1</code> each vendor’s own.</p><p>GET reads exact objects. GETNEXT returns the next object in the tree, so a manager can walk a table without knowing its rows. GETBULK, new in version 2c, does many of those steps in one packet. That matters on a router with a thousand interfaces.</p></div><div><p>A trap goes the other way, to UDP port 162, without being asked and without an answer. An inform is a trap that must be confirmed, and it is repeated if it isn’t. IOS waits 15 seconds and tries three more times. In return, the router has to remember every open inform.</p><p>Use both directions. Traps are quick but can be lost. Polling is slow but notices silence: a router that doesn’t answer is news in itself. Between two polls, polling is blind. <code>ifLastChange</code> closes part of that gap, because it still shows a flap that is over.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>32-bit counters</dt><dd><code>ifInOctets</code> and <code>ifOutOctets</code> start again at zero after 4.3 GB. That takes 34 seconds at 1 Gb/s and 3.4 at 10 Gb/s. A manager can correct for one wrap, not for two. The result isn’t an error. It is a believable number that is far too low.</dd>
+<dt>64-bit counters</dt><dd><code>ifHCInOctets</code> and <code>ifHCOutOctets</code> solve it. They need version 2c or 3, because version 1 has no 64-bit type. Forgetting that is the trap: a tool set to version 1 quietly falls back to 32 bits.</dd>
+<dt>ifIndex</dt><dd>Every table uses the interface number, not the name. After a reload or a new line card, numbers may move, and yesterday’s graph continues with another port’s traffic. Make them persistent, and let the tool match by name.</dd></dl>
+<dl><dt>Version 2c</dt><dd>The community string is a password in clear text, in every packet. Limit it to read access and to the manager’s address, or leave it out.</dd>
+<dt>Version 3</dt><dd>A user instead of a community, at one of three levels. noAuthNoPriv: only a name. authNoPriv: signed, still readable. authPriv: signed and encrypted. Anything below authPriv shows your data to whoever is listening.</dd>
+<dt>Version 3 doesn’t answer</dt><dd>If the user, password and level all match, look at the clocks. Signed messages must be within 150 seconds of the agent’s engine time. The keys also depend on the engine ID, so two devices with the same ID, cloned from one image, confuse the manager.</dd></dl></div>
+<div class="check"><h3>A 10 Gb/s uplink is polled every 5 minutes with ifInOctets. Users complain that it is full. The graph shows 60 Mb/s. What is wrong?</h3><div>
+<button type="button" data-ok data-why="A 32-bit byte counter wraps every 3.4 seconds at 10 Gb/s, so the graph shows only a remainder below 115 Mb/s. Poll ifHCInOctets instead.">The counter wrapped many times between polls</button>
+<button type="button" data-why="An average does hide peaks, but this link is full all the time, so a correct average would be close to 10 Gb/s.">A 5-minute average hides a short peak</button>
+<button type="button" data-why="Then there would be a gap in the graph or a longer interval, not a low value.">The poll was lost</button></div><output></output></div>
+</section>
+<section id="monitoring-flows" data-nav="Flows"><h2>NetFlow: who is using the link</h2>
+<p>A counter says that a link is full. A flow record says who filled it. The router keeps a cache with one entry per flow, and sends an entry to a collector when it is finished or has been open for too long.</p><figure aria-labelledby="monitoring-flow-t">
+  <div class="fighead" id="monitoring-flow-set"><h3 id="monitoring-flow-t">From packets to records <small>Figure [[fig:monitoring-flow]]. A sends a backup, loads one web page and makes one DNS query. Change the timer, the sampling or the collector, and see what M can still report.</small></h3>
+<fieldset><legend>Active timeout</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-flow-active" id="monitoring-flow-active0" value="60" checked><span>1 min</span></label>
+<label><input type="radio" name="monitoring-flow-active" id="monitoring-flow-active1" value="1800"><span>30 min</span></label>
+</div></fieldset><fieldset><legend>R1 looks at</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-flow-sample" id="monitoring-flow-sample0" value="1" checked><span>Every packet</span></label>
+<label><input type="radio" name="monitoring-flow-sample" id="monitoring-flow-sample1" value="1000"><span>1 in 1000</span></label>
+</div></fieldset><fieldset><legend>The collector</legend><div class="seg-ctl">
+<label><input type="radio" name="monitoring-flow-collector" id="monitoring-flow-collector0" value="ready" checked><span>Runs</span></label>
+<label><input type="radio" name="monitoring-flow-collector" id="monitoring-flow-collector1" value="restart"><span>Restarts at 10:01</span></label>
+</div></fieldset></div>
+  <div class="body" id="monitoring-flow"></div>
+  <figcaption>R1 is the exporter and M the collector. The DNS server is in the same network as B. The first three lanes show how long an entry stays in R1’s cache, and the bars in the bottom lane are export packets. The inactive timeout is 15 seconds.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Seven fields make the classic flow key: source and destination address, source and destination port, protocol, type of service, and input interface. If one differs, it is another flow. A flow has one direction, so a conversation is two flows.</p><p>Two timers decide when you hear about it. The inactive timer, 15 seconds by default on IOS XE, ends flows that went quiet. The active timer cuts long flows into pieces. Its default is 30 minutes, so a backup that starts now shows up half an hour later, all at once. Set it to 1 minute, and tell the collector if it needs to know.</p></div><div><p>Version 5 has one fixed record. Version 9 sends a template first, so a record can hold anything, IPv6 and MPLS labels included. IPFIX is the IETF standard based on it, and it uses version number 10. The price is that a collector without the template can’t read the data. If a collector stays empty for minutes after a restart while packets arrive, it is waiting for the template.</p><p>Every packet costs lookup work, so fast platforms often sample. Volumes stay about right, because large flows are hit often enough. Small flows vanish. That is fine for capacity planning and useless for finding a scan. Tell the collector the rate, or its totals are 1000 times too small.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>Counted twice</dt><dd>If you watch both input and output on all interfaces, each packet is counted as it enters and as it leaves. Choose one direction for the whole device.</dd>
+<dt>sFlow</dt><dd>A different design, common on Arista and other switches. The switch keeps no cache. It sends the first bytes of sampled packets, plus interface counters, and the collector does the rest. It is simple and quick, and always sampled.</dd></dl>
+<dl><dt>SPAN</dt><dd>A copy of every frame from a port or VLAN goes to another port, where an analyzer records it. RSPAN carries the copies over a VLAN, and ERSPAN over IP. You see the full content, but a busy source can deliver more than the destination port can carry, and the rest is dropped without a word. By default, the destination port no longer works as a normal port.</dd>
+<dt>Streaming telemetry</dt><dd>The device pushes data to a collector over gNMI or NETCONF, from paths in a YANG model: a counter every few seconds, or a state as soon as it changes. The collector subscribes once and doesn’t keep asking. The device does less work than for repeated walks, and short events are less likely to fall between two samples. It runs over TCP, so loss is noticed. It needs newer software, and models differ between vendors.</dd></dl></div>
+<div class="check"><h3>A backup saturates a link from 02:00 to 02:25. The graph shows nothing, then 25 minutes of traffic in one spike at 02:25. What do you change?</h3><div>
+<button type="button" data-ok data-why="The default of 30 minutes is longer than the backup. With 1 minute, the record arrives in pieces and lands where it belongs. Compare both settings in figure [[fig:monitoring-flow]].">The active timeout on the router</button>
+<button type="button" data-why="The backup never goes quiet until it ends, so this timer has nothing to do before then.">The inactive timeout on the router</button>
+<button type="button" data-why="Sampling changes how exact the volume is, not when it is reported.">The sampling rate</button></div><output></output></div>
+</section>
+<section id="monitoring-config" data-nav="Configure"><h2>Configure it</h2>[[config:monitoring-ntp]]
+[[config:monitoring-alerts]]
+[[config:monitoring-flow]]</section>
+<section id="monitoring-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:network-assurance]]: compare SNMP, SPAN, NetFlow and syslog for the same two events.</li><li>[[nl:telemetry-monitoring-hybrid]]: poll and stream from the same routers, and correlate faults.</li><li>[[nl:packet-analysis-basics]]: capture traffic from a mirrored link and read it.</li><li>[[rf:lab26_observability_and_ops]]: write a small telemetry exporter.</li></ul></section>

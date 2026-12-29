@@ -1,0 +1,72 @@
+title: PAT for everyone, and one published server
+intro: Hosts in 10.0.1.0/24 share one public address. HTTPS from outside goes to 10.0.1.80. Traffic to a branch at 10.0.2.0/24 goes through a VPN, which isn’t shown, and stays untranslated.
+== ios
+interface GigabitEthernet0/0
+ ip address 10.0.1.1 255.255.255.0 ## The hosts’ gateway.
+ ip nat inside ## Marks the private side. Leave it out and nothing is translated, with no error.
+ no shutdown ## Router ports start shut down.
+interface GigabitEthernet0/1
+ ip address 203.0.113.2 255.255.255.248 ## The public address that everyone will share.
+ ip nat outside ## Marks the public side. NAT happens only between an inside and an outside interface.
+ no shutdown ## The same for this port.
+ip route 0.0.0.0 0.0.0.0 203.0.113.1 ## Going out, routing comes before NAT. Without a route there is nothing to translate.
+ip access-list extended NAT-INSIDE
+ deny ip 10.0.1.0 0.0.0.255 10.0.2.0 0.0.0.255 ## Don’t translate traffic to the branch. Deny doesn’t drop anything here. It has to come first.
+ permit ip 10.0.1.0 0.0.0.255 any ## Translate everything else from this subnet. Avoid “permit ip any any”.
+ip nat inside source list NAT-INSIDE interface GigabitEthernet0/1 overload ## PAT to the interface’s address, whatever it is. “overload” is what lets hosts share it.
+ip nat inside source static tcp 10.0.1.80 443 203.0.113.2 443 ##! The port forward: inside address and port, then public address and port. If the provider changes your address, write the interface name instead of the address.
+ip nat translation udp-timeout 300 ## Seconds. This is the default, shown because it is the first one to lower when entries run out.
+note: An ACL on GigabitEthernet0/1 sees the public address. To publish the server through one, permit 203.0.113.2, not 10.0.1.80.
+verify: show ip nat translations ## The port forward is there at once, with dashes on the right. The others appear with traffic.
+verify: show ip nat statistics ## Both interfaces in the right list, and the number of active translations.
+verify: show ip access-lists NAT-INSIDE ## That the ACL has the right subnets. Some platforms don’t count matches for a NAT ACL.
+== junos
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.1.1/24 ## The hosts’ gateway.
+set interfaces ge-0/0/1 unit 0 family inet address 203.0.113.2/29 ## The public address.
+set routing-options static route 0.0.0.0/0 next-hop 203.0.113.1 ## The default route.
+set security zones security-zone trust interfaces ge-0/0/0.0 ## Zones take the place of the inside and outside marks.
+set security zones security-zone untrust interfaces ge-0/0/1.0 ## The public side.
+set security nat source rule-set OUTBOUND from zone trust ## Source NAT looks at sessions from this zone…
+set security nat source rule-set OUTBOUND to zone untrust ## …to this one.
+set security nat source rule-set OUTBOUND rule BRANCH match source-address 10.0.1.0/24 ## The first rule that matches wins, so the exemption comes first.
+set security nat source rule-set OUTBOUND rule BRANCH match destination-address 10.0.2.0/24 ## The branch.
+set security nat source rule-set OUTBOUND rule BRANCH then source-nat off ## Leave this traffic alone.
+set security nat source rule-set OUTBOUND rule INTERNET match source-address 10.0.1.0/24 ## Everything else from the hosts.
+set security nat source rule-set OUTBOUND rule INTERNET then source-nat interface ## PAT to the outgoing interface’s address. Port translation is on by default.
+set security nat destination pool WEB address 10.0.1.80/32 port 443 ## The server and its port. Junos calls this a pool even for one address.
+set security nat destination rule-set INBOUND from zone untrust ## Destination NAT needs only the side where sessions arrive.
+set security nat destination rule-set INBOUND rule HTTPS match destination-address 203.0.113.2/32 ## The public address…
+set security nat destination rule-set INBOUND rule HTTPS match destination-port 443 ## …and port that clients use.
+set security nat destination rule-set INBOUND rule HTTPS then destination-nat pool WEB ## Send them to the server.
+set security address-book global address WEB-SERVER 10.0.1.80/32 ## A name for the policy below.
+set security policies from-zone trust to-zone untrust policy OUT match source-address any ## The SRX is a firewall. Without a policy, nothing passes.
+set security policies from-zone trust to-zone untrust policy OUT match destination-address any ## Any destination.
+set security policies from-zone trust to-zone untrust policy OUT match application any ## Any application.
+set security policies from-zone trust to-zone untrust policy OUT then permit ## Allow it. Answers are allowed automatically.
+set security policies from-zone untrust to-zone trust policy WEB match source-address any ## From anywhere.
+set security policies from-zone untrust to-zone trust policy WEB match destination-address WEB-SERVER ## The private address, because destination NAT has already happened. IOS wants the public one.
+set security policies from-zone untrust to-zone trust policy WEB match application junos-https ## Only HTTPS.
+set security policies from-zone untrust to-zone trust policy WEB then permit ## Allow it.
+note: This is SRX syntax. MX routers do NAT on a service card or built-in service, with a different configuration.
+note: If you use a public address that isn’t on the interface but is in its subnet, add security nat proxy-arp for it. IOS answers ARP for such addresses by itself.
+verify: show security flow session ## Each session has an In and an Out line. The addresses differ where NAT was applied.
+verify: show security nat source rule all ## Translation hits per rule. Zero hits on INTERNET means that another rule or no rule matched.
+verify: show security nat destination rule all ## Hits on the port forward.
+== eos
+ip routing ## Off by default on EOS.
+ip access-list NAT-INSIDE
+   10 permit ip 10.0.1.0/24 any ## The hosts to translate. A NAT ACL on EOS matches addresses only, not protocols or ports.
+interface Ethernet1
+   no switchport ## A routed port.
+   ip address 10.0.1.1/24 ## The hosts’ gateway. There is no “ip nat inside” on EOS.
+interface Ethernet2
+   no switchport ## The public side.
+   ip address 203.0.113.2/29 ## The address that everyone will share.
+   ip nat source dynamic access-list NAT-INSIDE overload ## PAT to this interface’s address, for packets that leave here. NAT is configured on the outside interface.
+   ip nat source static 10.0.1.80 443 198.51.100.10 443 protocol tcp ## The port forward: inside address and port, then public address and port. It works in both directions.
+ip route 0.0.0.0/0 203.0.113.1 ## The default route.
+note: NAT on Arista switches depends on the model, and so do the number of entries and the options. Check the release notes for yours. Many models don’t have it at all.
+note: The port forward uses 198.51.100.10 instead of the interface address, so that it can’t collide with PAT. The provider has to route that address to 203.0.113.2.
+note: The VPN exemption is left out, because an Arista switch at the edge would rarely end the VPN as well.
+verify: show ip nat translation ## Each entry, with its source and destination, and whether it is static or dynamic.
+verify: show ip nat translation static ## Only the port forward.

@@ -149,7 +149,7 @@ def main():
     body = re.sub(r'href="([\w-]+)\.html"', r'href="#\1"', body)
     ids = re.findall(r'\bid="([^"]+)"', body)
     assert len(ids) == len(set(ids)), [i for i in ids if ids.count(i) > 1]
-    desc = "An interactive networking textbook at CCNP and CCIE level: packet forwarding, VLANs, spanning tree, EtherChannel and MLAG, inter-VLAN routing, HSRP and VRRP, and OSPF. Readers play protocol events on animated diagrams, change links, priorities and costs, and open any packet to its fields and bytes. Magenta and teal chapter headers on white. Also: routing simulator, spanning tree visualization, network explainer."
+    desc = "An interactive networking textbook at CCNP and CCIE level: packet forwarding, VLANs, spanning tree, EtherChannel and MLAG, inter-VLAN routing, HSRP and VRRP, static routes, DHCP, IPv6, ACLs, NAT, NTP, syslog, SNMP, NetFlow and OSPF. Readers play protocol events on animated diagrams, change links, priorities and costs, and open any packet to its fields and bytes. Magenta and teal chapter headers on white. Also: routing simulator, spanning tree visualization, network explainer."
     (ROOT / "preview/index.html").write_text(shell(BOOK, desc, body, [s for p in pages for s in p["scripts"]], ROUTER))
     print(len(pages), "pages")
 

@@ -1,0 +1,61 @@
+title: Syslog and SNMP version 3
+intro: R1 sends its log and its traps to 10.0.9.10 from its loopback, and lets the user “poller” read everything and change nothing.
+== ios
+service timestamps log datetime msec show-timezone ## Time of day with milliseconds and the zone. The alternative, uptime, is useless next to another device’s log.
+service sequence-numbers ## Numbers every message. A gap at the server is a lost packet.
+logging buffered 64000 informational ## Keeps a copy in memory, for the messages that never arrive. It is gone after a reload.
+logging source-interface Loopback0 ## The server knows a device by its source address. Without this, the address depends on the way out.
+logging trap informational ## Sends severity 0 to 6 to the server. The word trap has nothing to do with SNMP here.
+logging host 10.0.9.10 ## UDP port 514. Nothing is acknowledged.
+snmp-server view ALL iso included ## A view is a part of the MIB tree. This one is all of it.
+snmp-server group MONITOR v3 priv read ALL ## Users in this group must authenticate and encrypt. With no write view, they can’t change anything.
+snmp-server user poller MONITOR v3 auth sha Auth4poller priv aes 128 Priv4poller ## The user and two passwords. IOS hides this line from the running configuration, so write it down.
+snmp-server trap-source Loopback0 ## Traps come from the same address as the log.
+snmp-server enable traps snmp linkdown linkup ## Which traps to send. Without a host line, none leaves the device.
+snmp-server host 10.0.9.10 version 3 priv poller ## Where to send them. With the word informs after the address, they are repeated until confirmed.
+snmp-server ifindex persist ## Keeps interface numbers across a reload. Otherwise a graph can end up showing another port. Some releases spell it “snmp ifmib ifindex persist”.
+note: Version 3 informs need the receiver’s engine ID as well, because for an inform the receiver’s engine is the one that counts. Changing the local engine ID invalidates every user’s password.
+verify: show logging ## The top shows what goes where and how many messages were dropped. The buffer follows.
+verify: show snmp user ## Expect the authentication protocol SHA and the privacy protocol AES128.
+verify: show snmp mib ifmib ifindex ## Which number belongs to which interface.
+== junos
+set system syslog time-format millisecond ## Adds milliseconds. The default timestamp stops at seconds.
+set system syslog source-address 10.0.0.1 ## The loopback address, for every remote log server.
+set system syslog host 10.0.9.10 any info ## Every facility, severity 0 to 6. Junos names the level info.
+set system syslog file messages any notice ## The local copy. Junos keeps it on disk, so it survives a reboot.
+set snmp view ALL oid .1 include ## The whole MIB tree.
+set snmp v3 usm local-engine user poller authentication-sha authentication-password Auth4poller ## The user and the password that signs.
+set snmp v3 usm local-engine user poller privacy-aes128 privacy-password Priv4poller ## The password that encrypts.
+set snmp v3 vacm security-to-group security-model usm security-name poller group MONITOR ## Puts the user into a group.
+set snmp v3 vacm access group MONITOR default-context-prefix security-model usm security-level privacy read-view ALL ## Reading needs authentication and encryption. There is no write view.
+set snmp v3 vacm access group MONITOR default-context-prefix security-model usm security-level privacy notify-view ALL ## Which objects a trap may carry.
+set snmp v3 target-parameters V3 parameters message-processing-model v3 ## How to build the trap: version 3,
+set snmp v3 target-parameters V3 parameters security-model usm ## with the user-based security model,
+set snmp v3 target-parameters V3 parameters security-level privacy ## signed and encrypted,
+set snmp v3 target-parameters V3 parameters security-name poller ## as this user.
+set snmp v3 target-address NMS address 10.0.9.10 ## Where to send it.
+set snmp v3 target-address NMS tag-list NOTIFY ## A label that the next lines refer to.
+set snmp v3 target-address NMS target-parameters V3 ## Joins the address and the parameters.
+set snmp v3 notify LINKS type trap ## “inform” is the other choice, and it needs the receiver’s engine ID.
+set snmp v3 notify LINKS tag NOTIFY ## Sends to every target that has this label.
+set snmp trap-options source-address 10.0.0.1 ## Traps come from the loopback address too.
+note: Link traps are on by default for every interface. Turn them off per interface with no-traps.
+verify: show snmp v3 ## The engine, the users with their protocols, and the groups.
+verify: show log messages ## The local log. Add a match on SNMP_TRAP_LINK for link changes.
+== eos
+logging buffered 10000 informational ## The local copy. Here the number counts messages, not bytes.
+logging format timestamp high-resolution ## Adds the year, microseconds and the zone. The default stops at seconds.
+logging local-interface Loopback0 ##! The source address for every message. Some releases show it as “logging source-interface”.
+logging trap informational ## Severity 0 to 6 goes to the server.
+logging host 10.0.9.10 ## UDP port 514 unless you add another port or protocol.
+snmp-server view ALL iso included ## The whole MIB tree.
+snmp-server group MONITOR v3 priv read ALL ## Authentication and encryption required, reading only.
+snmp-server user poller MONITOR v3 auth sha Auth4poller priv aes Priv4poller ## The user. EOS shows the line with the keys in localized form, tied to the engine ID.
+snmp-server local-interface Loopback0 ## The source address of traps.
+snmp-server enable traps snmp link-down ## Interface down.
+snmp-server enable traps snmp link-up ## Interface up.
+snmp-server host 10.0.9.10 version 3 priv poller ## The receiver, and the user whose keys protect the trap.
+note: SNMP runs only in the VRFs where it is enabled, and the default is the default VRF. If the server is behind a management VRF, enable it there with snmp-server vrf.
+verify: show logging ## Where messages go, then the buffer.
+verify: show snmp user ## The user, with SHA and AES.
+verify: show snmp host ## The receiver and its security level.

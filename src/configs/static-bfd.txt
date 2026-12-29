@@ -1,0 +1,30 @@
+title: Floating static with BFD to the next hop
+intro: R1 again. BFD notices a dead next hop in about a second, even behind a switch. R2 needs matching lines that point back at R1.
+== ios
+interface GigabitEthernet0/1 ## The link to R2, through the provider’s switch.
+ ip address 10.0.12.1 255.255.255.0 ## R1’s side.
+ bfd interval 300 min_rx 300 multiplier 3 ## Send every 300 ms, accept every 300 ms, give up after three intervals of silence: 900 ms.
+ip route static bfd GigabitEthernet0/1 10.0.12.2 ##! Starts a BFD session with R2 and ties it to static routes with exactly this interface and next hop.
+ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/1 10.0.12.2 ## Primary. It must name the interface as well. It goes in only once the session is up.
+ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/2 10.0.13.3 250 ## Backup.
+note: R2 needs the same bfd interval line and its own ip route static bfd line. If its provider won’t run BFD with you, use a probe.
+verify: show bfd neighbors ## The session with 10.0.12.2 should be Up.
+verify: show ip static route bfd ## Which static routes depend on which session.
+== junos
+set routing-options static route 0.0.0.0/0 qualified-next-hop 10.0.12.2 preference 5 ## Primary.
+set routing-options static route 0.0.0.0/0 qualified-next-hop 10.0.12.2 bfd-liveness-detection minimum-interval 300 ##! Send and accept every 300 ms. This next hop is usable only while the session is up.
+set routing-options static route 0.0.0.0/0 qualified-next-hop 10.0.12.2 bfd-liveness-detection multiplier 3 ##! Three missed packets. This is also the default.
+set routing-options static route 0.0.0.0/0 qualified-next-hop 10.0.13.3 preference 200 ## Backup.
+note: Use qualified-next-hop, not next-hop, when the two gateways need different preferences.
+verify: show bfd session ## The session with 10.0.12.2 should be Up, with a detect time of 0.900.
+verify: show route 0.0.0.0/0 exact ## The next hop in use has an asterisk.
+== eos
+interface Ethernet1
+   no switchport ## A routed port.
+   ip address 10.0.12.1/24 ## R1’s side.
+   bfd interval 300 min-rx 300 multiplier 3 ## 900 ms to detect a dead neighbor.
+ip route 0.0.0.0/0 10.0.12.2 track bfd ## Primary. The next hop is also the BFD peer, and the route is in the table only while that session is up.
+ip route 0.0.0.0/0 10.0.13.3 250 ## Backup.
+note: The timers here are the same on all three platforms. Too short for a busy CPU means false alarms, so test before you go lower.
+verify: show bfd peers ## The session with 10.0.12.2 should be Up.
+verify: show ip route 0.0.0.0/0 ## The next hop in use. Only the winner is listed.

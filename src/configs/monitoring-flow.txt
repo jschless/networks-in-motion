@@ -1,0 +1,55 @@
+title: Flow export
+intro: R1 watches what enters the interface that faces the hosts, and exports to 10.0.9.10. IOS XE and Junos keep a flow cache. EOS uses sFlow here.
+== ios
+flow record BY-HOST ## The layout of a record. “match” fields are the key, “collect” fields are extra.
+ match ipv4 source address ## Key: who.
+ match ipv4 destination address ## Key: to whom.
+ match ipv4 protocol ## Key: TCP, UDP or another protocol.
+ match ipv4 tos ## Key: the marking.
+ match transport source-port ## Key: the client’s port in most cases.
+ match transport destination-port ## Key: the application in most cases.
+ match interface input ## Key: where it came in.
+ collect interface output ## Where it went.
+ collect counter bytes long ## A 64-bit counter. The short form wraps at 4 GB.
+ collect counter packets long ## Packets, also in 64 bits.
+ collect timestamp sys-uptime first ## When the first packet came.
+ collect timestamp sys-uptime last ## When the last packet came. Without both, a collector can’t compute a rate.
+flow exporter TO-NMS ## Where the records go.
+ destination 10.0.9.10 ## The collector.
+ source Loopback0 ## Collectors know an exporter by its address.
+ transport udp 2055 ## There is no standard port for NetFlow. Port 4739 is registered for IPFIX.
+ export-protocol ipfix ## The default is netflow-v9.
+ template data timeout 60 ## Repeats the template every minute. The default is 600 seconds, a long time after a collector restart.
+flow monitor FLOWS ## The cache.
+ record BY-HOST ## Uses the layout above.
+ exporter TO-NMS ## Uses the destination above.
+ cache timeout active 60 ## Exports a long flow every minute. The default is 1800 seconds.
+ cache timeout inactive 15 ## Exports a flow 15 seconds after its last packet. This is the default.
+interface GigabitEthernet0/0
+ ip flow monitor FLOWS input ## Watches received packets. Use input on every interface or output on every interface. With both, a flow counts twice.
+note: To sample on a router, define a sampler and add its name to the interface line, between the monitor and the direction. Catalyst switches often require particular fields and set limits on the direction.
+verify: show flow monitor FLOWS cache format table ## The flows that are open now.
+verify: show flow exporter TO-NMS statistics ## Export packets sent and dropped. Zero sent points at the source or the route.
+== junos
+set services flow-monitoring version-ipfix template V4 flow-active-timeout 60 ## Exports a long flow every minute.
+set services flow-monitoring version-ipfix template V4 flow-inactive-timeout 15 ## Exports a flow 15 seconds after its last packet.
+set services flow-monitoring version-ipfix template V4 template-refresh-rate seconds 60 ## Repeats the template every minute.
+set services flow-monitoring version-ipfix template V4 ipv4-template ## The IPv4 record. Junos defines its fields.
+set forwarding-options sampling instance FLOWS input rate 1000 ## Looks at one packet in 1000. The collector has to multiply.
+set forwarding-options sampling instance FLOWS family inet output flow-server 10.0.9.10 port 4739 ## The collector.
+set forwarding-options sampling instance FLOWS family inet output flow-server 10.0.9.10 version-ipfix template V4 ## Uses the template above.
+set forwarding-options sampling instance FLOWS family inet output inline-jflow source-address 10.0.0.1 ## Lets the forwarding hardware do the work, and sets the source address.
+set chassis fpc 0 sampling-instance FLOWS ## Binds the instance to the line card. Forget this line, and nothing is exported.
+set interfaces ge-0/0/0 unit 0 family inet sampling input ## Watches received packets.
+note: This is inline flow monitoring for the MX series. Other platforms support other parts of it, and some use sFlow instead.
+verify: show services accounting flow inline-jflow fpc-slot 0 ## Active flows and exported packets.
+verify: show services accounting errors inline-jflow fpc-slot 0 ## Failures to create or export a flow.
+== eos
+sflow sample 16384 ##! Copies about one packet in 16384. The default is 1048576, which shows only very large flows.
+sflow polling-interval 30 ##! Also sends the interface counters every 30 seconds, so sFlow covers part of what SNMP polling does.
+sflow destination 10.0.9.10 ##! The collector, on UDP port 6343 by default.
+sflow source-interface Loopback0 ##! The source address.
+sflow run ##! Turns it on for every interface. Exclude one with “no sflow enable”.
+note: sFlow is common on EOS, and it isn’t NetFlow. The switch keeps no flow cache and sends the first bytes of each sampled packet at once. So there are no active or inactive timers, and the collector estimates the flows.
+note: Many EOS platforms can also build flows from samples and export IPFIX. That is configured under flow tracking sampled, and it needs sFlow to be off.
+verify: show sflow ## Whether it runs, the rate, and the number of samples.

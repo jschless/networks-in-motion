@@ -1,0 +1,21 @@
+title: Stop rogue router advertisements
+intro: This belongs on the access switch, on ports where a router should never appear. The first interface leads to a host.
+== ios
+ipv6 nd raguard policy HOSTS ## A named policy that several ports can share.
+ device-role host ##! Nothing on this port may act as a router, so router advertisements and redirects are dropped. This is also the default role.
+interface GigabitEthernet0/1
+ ipv6 nd raguard attach-policy HOSTS ## Puts the policy on the port. Leave it off the uplink that leads to the real router.
+note: Guard looks at each packet in the switch. An attacker can hide an advertisement behind extension headers or fragments, and older switches miss it.
+verify: show ipv6 nd raguard policy HOSTS ## Lists the role and the ports that use the policy. Check that the uplink isn’t one of them.
+== junos
+set forwarding-options access-security router-advertisement-guard interface ge-0/0/1.0 mark-interface block ##! Drops every router advertisement that comes in on this port. This is for EX and QFX switches.
+note: The opposite is mark-interface trusted, for the port that leads to the router. You can also write a policy that accepts only certain source addresses or prefixes, and apply it to the VLAN.
+verify: show access-security router-advertisement statistics ## Counts what was forwarded and dropped, by port.
+== eos
+ipv6 access-list NO-RA ## We know of no RA guard policy in EOS, so an ACL on the port does the job.
+   deny icmpv6 any any 134 ## ICMPv6 type 134 is the router advertisement. This drops any that come in from the host.
+   permit ipv6 any any ## Everything else passes, including neighbor discovery.
+interface Ethernet1
+   ipv6 access-group NO-RA in ##! Applied where the host is connected.
+note: Test this on your platform. Hardware differs in which ICMPv6 types it can match on a switchport.
+verify: show ipv6 access-lists NO-RA ## The two rules, in this order.

@@ -1,0 +1,34 @@
+title: A relay on the VLAN 10 gateway
+intro: R1’s job from figure [[fig:dhcp-dora]], on a layer 3 switch. The gateway for VLAN 10 is an SVI, and the server is 10.0.99.5. The VLAN itself and the way to the server already exist.
+== ios
+service dhcp ## On by default. It runs both the server and the relay. If someone has turned it off as hardening, the helper address does nothing.
+ip dhcp relay information option ## Adds option 82. Off by default. Turn it on only if the server uses it.
+interface Vlan10
+ ip address 10.0.10.1 255.255.255.0 ## The primary address becomes giaddr, so the server needs a scope for this subnet.
+ ip helper-address 10.0.99.5 ## Where to send the broadcasts. Add a second line for a second server, and both get every message.
+no ip forward-protocol udp netbios-ns ## The helper also forwards NetBIOS broadcasts, UDP 137. This stops them.
+no ip forward-protocol udp netbios-dgm ## The same for UDP 138.
+no ip forward-protocol udp tacacs ## Port 49 is on the default list too. So are time, DNS and TFTP. Check that nobody needs one before you turn it off.
+note: The helper belongs on the interface that faces the clients. On the interface toward the server, it does nothing for them.
+verify: show ip interface Vlan10 | include elper ## “Helper address is not set” means no relay.
+verify: show ip helper-address ## Every helper on the device in one list, where the release has this command.
+verify: debug ip dhcp server packet ## Shows each relayed message on a quiet device. Turn it off with undebug all.
+== junos
+set interfaces irb unit 10 family inet address 10.0.10.1/24 ## The gateway for VLAN 10. This address becomes giaddr.
+set forwarding-options dhcp-relay server-group DHCP-SERVERS 10.0.99.5 ## A named list of servers. Add another line for a second server.
+set forwarding-options dhcp-relay group USERS active-server-group DHCP-SERVERS ## Which servers this group of interfaces uses. Without it, nothing is relayed.
+set forwarding-options dhcp-relay group USERS interface irb.10 ## The client side. List every VLAN interface that needs the relay.
+set forwarding-options dhcp-relay group USERS relay-option-82 circuit-id ##! Adds option 82 with the port and VLAN. Leave it out if the server doesn’t use it.
+note: Junos keeps a record of each client by default, so a relay here has bindings to look at. An ordinary IOS relay doesn’t.
+note: Older EX switches use forwarding-options helpers bootp instead. Don’t configure both.
+verify: show dhcp relay binding ## One line for each client, with its address and state. A client stuck in SELECTING gets no Offer.
+verify: show dhcp relay statistics ## Compare DHCPDISCOVER received with DHCPOFFER received. A gap points to the server or the way back.
+== eos
+ip dhcp relay information option ## Adds option 82. Off by default.
+interface Vlan10
+   ip address 10.0.10.1/24 ## The primary address becomes giaddr.
+   ip helper-address 10.0.99.5 ## Where to send DHCP messages. Repeat the line for a second server.
+note: The command looks like the one on IOS but relays DHCP only.
+note: The switch must route between the VLANs, so ip routing has to be on.
+verify: show ip dhcp relay ## The helper for each interface, and whether option 82 is on.
+verify: show ip dhcp relay counters ## Requests and replies for each interface. Requests without replies point to the server or the way back.

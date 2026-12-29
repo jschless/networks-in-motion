@@ -1,0 +1,41 @@
+title: A user VLAN with IPv4 and IPv6
+intro: Hosts in VLAN 10 make their own addresses with SLAAC and ask DHCPv6 only for DNS. The router’s link-local address is set to fe80::1, so that it stays the same when hardware is replaced.
+== ios
+ipv6 unicast-routing ## Off by default on most IOS routers. Without it, the interface has IPv6 addresses but sends no router advertisements and routes nothing.
+interface Vlan10
+ ip address 10.0.10.1 255.255.255.0 ## IPv4 is unchanged. The two protocols share the VLAN and know nothing of each other.
+ ipv6 address fe80::1 link-local ## This is the next hop that hosts will use. Without this line it is made from the MAC address.
+ ipv6 address 2001:db8:10::1/64 ## The prefix goes into the router advertisements by itself.
+ ipv6 nd other-config-flag ## Sets the O flag: ask DHCPv6 for the other settings.
+ ipv6 nd ra dns server 2001:db8:99::53 ## Puts the DNS server into the advertisement as well, for hosts without DHCPv6. Needs a recent release.
+ ipv6 nd router-preference high ## Hosts prefer this router to one that says medium, the default. It helps against accidents, not attacks.
+ ipv6 nd ra lifetime 1800 ## In seconds, and the default. 0 means “don’t use me as a default router”.
+ ipv6 dhcp relay destination 2001:db8:99::547 ## Passes DHCPv6 messages on to the server. It plays the part of ip helper-address.
+note: For addresses from DHCPv6 instead, use ipv6 nd managed-config-flag, and add ipv6 nd prefix 2001:db8:10::/64 no-autoconfig. Without the second command, hosts still make SLAAC addresses as well.
+verify: show ipv6 interface Vlan10 ## The joined groups should include FF02::2. That one is there only if the device routes IPv6. The last lines say how hosts get their addresses.
+verify: show ipv6 neighbors ## Each host appears with its link-local address and its global ones. INCMP means that a host doesn’t answer.
+== junos
+set interfaces irb unit 10 family inet address 10.0.10.1/24 ## IPv4 is unchanged.
+set interfaces irb unit 10 family inet6 address fe80::1/64 ## A link-local address chosen by hand. Junos recognizes it by its prefix.
+set interfaces irb unit 10 family inet6 address 2001:db8:10::1/64 ## The router’s global address. No global command is needed to route IPv6.
+set protocols router-advertisement interface irb.10 prefix 2001:db8:10::/64 ## Junos sends no advertisements until you configure them here. The L and A flags are on by default.
+set protocols router-advertisement interface irb.10 other-stateful-configuration ## Sets the O flag.
+set protocols router-advertisement interface irb.10 dns-server-address 2001:db8:99::53 ## Puts the DNS server into the advertisement.
+set protocols router-advertisement interface irb.10 default-lifetime 1800 ## In seconds. The default is three times the maximum advertisement interval, which also gives 1800.
+note: For addresses from DHCPv6 instead, use managed-configuration on the interface and no-autonomous on the prefix. The DHCPv6 relay is configured separately, under forwarding-options dhcp-relay dhcpv6.
+verify: show ipv6 router-advertisement ## Shows what is sent and what is heard. An advertisement from a router you don’t know is a rogue.
+verify: show ipv6 neighbors ## The hosts and their states.
+== eos
+ipv6 unicast-routing ## Needed here too, separately from ip routing. Without it, the switch has IPv6 addresses and doesn’t route.
+interface Vlan10
+   ip address 10.0.10.1/24 ## IPv4 is unchanged.
+   ipv6 address fe80::1/64 link-local ## The next hop that hosts will use.
+   ipv6 address 2001:db8:10::1/64 ## The prefix is advertised by default. As soon as you add any ipv6 nd prefix line, only prefixes listed that way are.
+   ipv6 nd other-config-flag ## Sets the O flag.
+   ipv6 nd ra dns-server 2001:db8:99::53 ## Puts the DNS server into the advertisement. Note the hyphen, which IOS doesn’t have.
+   ipv6 nd router-preference high ## The default is medium.
+   ipv6 nd ra lifetime 1800 ## In seconds, and the default.
+   ipv6 dhcp relay destination 2001:db8:99::547 ##! The DHCPv6 server. This works per interface, as on IOS.
+note: For addresses from DHCPv6 instead, use ipv6 nd managed-config-flag, and turn off autoconfiguration for the prefix.
+verify: show ipv6 interface Vlan10 ## Both addresses and the joined groups.
+verify: show ipv6 neighbors ## The hosts and their MAC addresses.
