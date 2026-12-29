@@ -1,0 +1,87 @@
+title: An exit router that leaks one route
+intro: This is R3 from the three-area figure, the level 1 and 2 router on the better path. R1 is behind the first interface in area 49.0001. R5 is behind the second, in another area.
+== ios
+interface Loopback0
+ ip address 10.0.0.3 255.255.255.255 ## A stable address. The system ID below is built from it.
+interface GigabitEthernet0/1
+ ip address 10.0.13.3 255.255.255.0 ## The link to R1.
+ ip router isis CORE ## Turns IS-IS on here. There is no network statement.
+ isis network point-to-point ## No DIS and no pseudonode on a link with two routers. Set it on both ends.
+ isis circuit-type level-1 ## Offers only level 1 here. R1 wouldn’t answer level 2 anyway.
+ isis metric 20 ## The default is 10 on every interface, whatever its speed.
+interface GigabitEthernet0/2
+ ip address 10.0.35.3 255.255.255.0 ## The link to R5, in another area.
+ ip router isis CORE ## Same process for both levels.
+ isis network point-to-point ## No DIS here either.
+ isis circuit-type level-2-only ## Backbone only.
+ip prefix-list REMOTE seq 10 permit 10.0.0.6/32 ## The routes worth a choice of exit. Keep it short, or level 1 grows as large as level 2.
+route-map LEAK permit 10
+ match ip address prefix-list REMOTE ## Everything else stays behind the default route.
+router isis CORE
+ net 49.0001.0100.0000.0003.00 ## Area 49.0001, system ID 0100.0000.0003, selector 00. The last seven bytes always have this shape.
+ is-type level-1-2 ##! The default. A router that needs only one level should say so with level-1 or level-2-only.
+ metric-style wide ## The default is narrow, with at most 63 per link. Change every router, because narrow and wide don’t understand each other.
+ passive-interface Loopback0 ## Advertises the loopback without sending Hellos on it.
+ log-adjacency-changes ## Writes a log line when a neighbor comes or goes.
+ set-overload-bit on-startup 300 ## After a reload, carry no transit traffic for 300 seconds. With BGP on top, wait-for-bgp is the better choice.
+ redistribute isis ip level-2 into level-1 route-map LEAK ##! Leaks with the down bit set. The other direction, level 1 into level 2, is on by default.
+note: IS-IS pads Hellos until the adjacency is up. If the neighbor stays in INIT, compare the MTU before you turn padding off.
+verify: show isis neighbors ## The Type column. Expect L1 toward R1 and L2 toward R5, both UP.
+verify: show isis database level-1 ## The ATT/P/OL column. R3 should show 1/0/0.
+verify: show isis database level-1 R3.00-00 detail ## R3’s own page, with the leaked prefix marked as inter-area.
+verify: show ip route isis ## On R1: a default route toward the nearest exit, and i ia for the leaked prefix.
+== junos
+set interfaces lo0 unit 0 family inet address 10.0.0.3/32 ## A stable address.
+set interfaces lo0 unit 0 family iso address 49.0001.0100.0000.0003.00 ## The NET goes on the loopback, not under the protocol.
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.13.3/24 ## The link to R1.
+set interfaces ge-0/0/1 unit 0 family iso ## Lets IS-IS frames in. Without it, the neighbor never appears. This is the classic Junos omission.
+set interfaces ge-0/0/2 unit 0 family inet address 10.0.35.3/24 ## The link to R5.
+set interfaces ge-0/0/2 unit 0 family iso ## Needed on every interface that runs IS-IS.
+set protocols isis interface ge-0/0/1.0 point-to-point ## No DIS on a link with two routers.
+set protocols isis interface ge-0/0/1.0 level 2 disable ## Both levels are on by default. Turn off the one you don’t want.
+set protocols isis interface ge-0/0/1.0 level 1 metric 20 ## Set per level. The default is 10.
+set protocols isis interface ge-0/0/2.0 point-to-point ## No DIS here either.
+set protocols isis interface ge-0/0/2.0 level 1 disable ## Backbone only.
+set protocols isis interface lo0.0 passive ## Advertises the loopback.
+set protocols isis level 1 wide-metrics-only ## By default Junos sends narrow and wide metrics side by side, and larger values count as 63.
+set protocols isis level 2 wide-metrics-only ## The same for the backbone.
+set protocols isis overload timeout 300 ## Overloaded for 300 seconds, then normal.
+set policy-options policy-statement LEAK term REMOTE from protocol isis ## Starts from routes that IS-IS put in the table.
+set policy-options policy-statement LEAK term REMOTE from level 2 ## Learned in the backbone.
+set policy-options policy-statement LEAK term REMOTE from route-filter 10.0.0.6/32 exact ## Only this prefix.
+set policy-options policy-statement LEAK term REMOTE to level 1 ## Into the area.
+set policy-options policy-statement LEAK term REMOTE then accept ## Leaked with the down bit set.
+set protocols isis export LEAK ## The policy that leaks is an export policy.
+note: Junos prefers IS-IS routes with 15 for level 1 and 18 for level 2, where IOS and EOS use 115 for both. Compare before you migrate.
+verify: show isis adjacency ## The L column shows the level: 1, 2, or 3 for both.
+verify: show isis database level 1 ## The attributes column names L1, L2, Attached and Overload.
+verify: show route protocol isis ## On R1: a default route, and the leaked prefix.
+== eos
+ip routing ## Routing is off by default on EOS.
+interface Loopback0
+   ip address 10.0.0.3/32 ## A stable address.
+   isis enable CORE ## Puts the loopback into IS-IS.
+   isis passive ## Advertises it without sending Hellos.
+interface Ethernet1
+   no switchport ## Makes this a routed port.
+   ip address 10.0.13.3/24 ## The link to R1.
+   isis enable CORE ## The name must match the process below.
+   isis network point-to-point ## No DIS on a link with two routers.
+   isis circuit-type level-1 ## Offers only level 1 here.
+   isis metric 20 ## The default is 10.
+interface Ethernet2
+   no switchport ## Makes this a routed port.
+   ip address 10.0.35.3/24 ## The link to R5.
+   isis enable CORE ## Same process.
+   isis network point-to-point ## No DIS here either.
+   isis circuit-type level-2 ## Backbone only.
+router isis CORE
+   net 49.0001.0100.0000.0003.00 ## Area, system ID and selector, as on IOS.
+   is-type level-1-2 ##! Say it explicitly. Defaults differ between vendors.
+   log-adjacency-changes ## Writes a log line when a neighbor comes or goes.
+   set-overload-bit on-startup 300 ## The same idea as on IOS. wait-for-bgp exists here too.
+   address-family ipv4 unicast ## Nothing is routed until an address family is turned on. This is the classic EOS omission.
+note: This example doesn’t leak on EOS. Look up the leaking command for your release in the EOS manual.
+verify: show isis neighbors ## The Type column and the state. Expect L1 toward R1 and L2 toward R5.
+verify: show isis database detail ## The attached and overload flags, and each router’s prefixes.
+verify: show ip route isis ## I L1 and I L2 routes.
