@@ -77,6 +77,7 @@ svg text{fill:var(--ink);font-family:inherit;font-size:14px}
 .linkbox:hover .link,.linkbox:focus-visible .link,.linkbox.sel .link{stroke-width:6}
 .cost{pointer-events:none}.moving [data-key],.hop{cursor:pointer}.moving .dot:hover{r:9px}
 .zone rect{fill:none;stroke:var(--rule);stroke-width:1.5}.zone.on rect{fill:var(--ctl-wash)}.zone text{font-weight:600}
+.hop.data .msg{stroke:var(--data)}.hop.data .tip{fill:var(--data)}.hop.data .say{fill:var(--data)}
 .hop.sel .msg,.hop:hover .msg{stroke-width:4.5}
 .cost rect{fill:var(--wash)}.cost text{font-weight:600}
 .cross{stroke:var(--ink);stroke-width:3;fill:none}

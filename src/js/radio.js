@@ -1,15 +1,15 @@
 /* Radio: how strong a signal is, how fast a frame goes, and who may send. No drawing here.
    Places are {x, y} in metres. Walls are {x1, y1, x2, y2, db}. Times are whole microseconds. */
 (function (root) {
-  const SIFS = 16, SLOT = 9, AIFS = SIFS + 3 * SLOT, SENSE = -82, GOOD = -67, NOISE = -95;
+  const SIFS = 16, SLOT = 9, AIFS = SIFS + 3 * SLOT, SENSE = -82, GOOD = -67, NOISE = -95, FIRST = { 2.4: 40.1, 5: 46.7, 6: 48.4 };
   /* One spatial stream, 802.11ac, long guard interval. need20 is the minimum sensitivity in the standard for 20 MHz. */
   const RATE = { 20: [6.5, 13, 19.5, 26, 39, 52, 58.5, 65, 78], 40: [13.5, 27, 40.5, 54, 81, 108, 121.5, 135, 162, 180] };
   const NEED = [-82, -79, -77, -74, -70, -66, -65, -64, -59, -57];
   const need = (mcs, width) => NEED[mcs] + (width === 40 ? 3 : 0);
 
   const crosses = (a, b, w) => { const s = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x), c = { x: w.x1, y: w.y1 }, d = { x: w.x2, y: w.y2 }; return s(a, b, c) * s(a, b, d) < 0 && s(c, d, a) * s(c, d, b) < 0; };
-  /* Free space for the first metre at 5.2 GHz (46.7 dB), then 30 dB for each tenfold distance, plus the walls on the way. */
-  const loss = (a, b, walls = []) => 46.7 + 30 * Math.log10(Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))) + walls.reduce((n, w) => n + (crosses(a, b, w) ? w.db : 0), 0);
+  /* Free space for the first metre: 46.7 dB at 5.2 GHz, 40.1 at 2.4 and 48.4 at 6. Set `first` on the sender for another band. Then 30 dB for each tenfold distance, plus the walls on the way. */
+  const loss = (a, b, walls = []) => (a.first ?? FIRST[5]) + 30 * Math.log10(Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))) + walls.reduce((n, w) => n + (crosses(a, b, w) ? w.db : 0), 0);
   const rssi = (from, to, walls) => Math.round(from.dbm - loss(from, to, walls));
   /* The outline inside which `from` is at least `level` strong. Loss only grows along a ray, so bisection finds the edge. */
   const contour = (from, level, walls, n = 180) => Array.from({ length: n }, (_, i) => {
@@ -62,6 +62,6 @@
   const span = (ch, width) => { if (width === 20) return [ch, ch]; const lo = 36 + 8 * Math.floor((ch - 36) / 8); return [lo, lo + 4]; };
   const overlap = (a, b) => a[0] <= b[1] && b[0] <= a[1];
 
-  const api = { SIFS, SLOT, AIFS, SENSE, GOOD, NOISE, RATE, MPDU, loss, rssi, contour, pick, best, margin, dataTime, ackRate, ackTime, contend, share, span, overlap };
+  const api = { SIFS, SLOT, AIFS, SENSE, GOOD, NOISE, FIRST, RATE, MPDU, loss, rssi, contour, pick, best, margin, dataTime, ackRate, ackTime, contend, share, span, overlap };
   if (typeof module !== 'undefined') module.exports = api; else root.Radio = api;
 })(typeof self !== 'undefined' ? self : this);

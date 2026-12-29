@@ -35,7 +35,12 @@
  {
   "part": "Wireless",
   "chapters": [
-   "airtime"
+   "rf",
+   "airtime",
+   "wjoin",
+   "wsec",
+   "wlc",
+   "roam"
   ]
  },
  {

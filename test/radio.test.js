@@ -39,3 +39,13 @@ test('Wireshark reads every frame', { skip: T.missing }, () => {
   has(/Data Rate: 6\.5 Mb\/s/); has(/Data Rate: 180\.0 Mb\/s/); has(/Data Rate: 24\.0 Mb\/s/); has(/Antenna signal: -63 dBm/); has(/Channel frequency: 5180/); has(/Acknowledgement/); has(/Duration: 60 microseconds/); has(/Retry: Frame is being retransmitted/); has(/Protected flag: Data is protected/); has(/Sequence number: 100/);
   assert.equal((text.match(/FCS Status: Good/g) || []).length, 19);
 });
+test('Wireshark reads management frames, EAPOL keys and 2.4 GHz', { skip: T.missing }, () => {
+  const ap = '02:00:00:00:a1:36', c = '02:00:00:00:0b:0b', all = 'ff:ff:ff:ff:ff:ff', list = [], bytes = n => Array.from({ length: n }, (_, i) => (i * 7 + 3) & 255);
+  const base = { ch: 36, signal: -60, from: ap, to: c, bssid: ap }, fixed = p => { p.f('Timestamp', 1, [1, 0, 0, 0, 0, 0, 0, 0], 'x'); p.f('Interval', 100, P.le16(100), 'x'); p.f('Capabilities', 'x', P.le16(0x11), 'x'); };
+  for (const o of [{}, { akm: [8], mfp: 'required' }, { akm: [1, 3], mfp: 'capable', pmkids: [bytes(16)] }]) for (const ch of [6, 36]) list.push(P.mgmt({ ...base, ch, to: all }, 8, p => { fixed(p); P.ssid(p, 'Corp'); P.rates(p, [{ mbps: 6, basic: true }, { mbps: 12 }]); P.rsn(p, o); }).look('SSID'));
+  list.push(P.mgmt({ ...base, from: c, to: all, bssid: all }, 4, p => { P.ssid(p, ''); P.rates(p, [{ mbps: 6 }]); }).look('Receiver'));
+  list.push(P.mgmt(base, 12, p => p.f('Reason', 7, P.le16(7), 'x')).look('Reason'));
+  for (const n of [1, 2, 3, 4, 'g1', 'g2']) list.push(P.open({ ch: 36, signal: -60, down: [1, 3, 'g1'].includes(n), client: c, bssid: ap }, 0x888e, 'EAPOL', p => P.key(p, { n, nonce: [1, 2, 3].includes(n) ? bytes(32) : undefined, mic: n === 1 ? undefined : bytes(16), data: [3, 'g1'].includes(n) ? bytes(56) : [] })).look('Key information'));
+  T.wellFormed(list); const has = T.has(T.judge(list, { link: 127, prefs: ['wlan.check_checksum:TRUE'] }));
+  for (let n = 1; n <= 4; n++) has(new RegExp(`Message number: ${n}`)); has(/SSID.*Corp/); has(/SAE/); has(/Management Frame Protection Required: True/i); has(/Channel frequency: 2437/); has(/Reason code: .*0x0007/i); has(/PMKID List/i);
+});

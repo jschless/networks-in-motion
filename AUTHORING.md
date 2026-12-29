@@ -31,10 +31,12 @@ Figure skeleton: `<figure aria-labelledby="X-t">`, then `.fighead` with `id="X-s
   - `draw(t, playing)` redraws everything from the model for time t. Never keep state between calls.
 - `fig.say(text, playing)`, `fig.table(html)`, `fig.cli(html)`, with `Kit.table(head, [{ cells, hot, sel }])` and `Kit.cli(device, command, [{ text, hot }])`. `hot` inverts a row: just changed.
 - `fig.packets(list, make, scope, fallback)`: list of `{ key, text, sub }`, newest first. `make(key)` returns a packet. `scope` changes whenever the same key would mean another packet. Call it only when not playing.
-- `new Kit.Topology(stage, { nodes, hosts, links, zones, onNode, onLink, onPacket: fig.choose })`. Positions are fractions of the stage. `nodes: { S1: { x, y, sw: 1, up: 1 } }`, where `sw` draws a switch and `up` puts the badge above. `hosts: [{ id, x, y }]` with one or two characters. `links: [{ id: 'S1-S2', a, b }]`.
+- `new Kit.Topology(stage, { nodes, hosts, links, zones, onNode, onLink, onPacket: fig.choose })`. Positions are fractions of the stage. `nodes: { S1: { x, y, sw: 1, up: 1 } }`, where `sw` draws a switch, `ap` an access point, and `up` puts the badge above. `hosts: [{ id, x, y }]` with one or two characters. `links: [{ id: 'S1-S2', a, b }]`.
   - `update({ links: { id: { cost, short, cut, band, sel, block: [node] } }, nodes: { id: { badge, tone, sel } }, moving, zones })`. `cost` is any label and `short` its narrow form. `band` is yellow. Tones: `told` (magenta), `done` (teal).
   - moving: `{ kind: 'slip' | 'dot', key, from, to, p: 0..1, text, short, hollow, lost }`.
-- `new Kit.Ladder(stage, ids, fig.choose, boxes)`: message ladder for two or more parties. `update(events, position, pickedKey)`, with events `{ from, to, label, short, drop, state: { id: text } }`. See `figs/adjacency.js`. ids in `boxes` are drawn as squares.
+- `new Kit.Ladder(stage, ids, fig.choose, boxes)`: message ladder for two or more parties. `update(events, position, pickedKey)`, with events `{ from, to, label, short, drop, state: { id: text } }`. See `figs/adjacency.js`. ids in `boxes` are drawn as squares, or pass a map: `{ Phone: 'host', AP1: 'ap', WLC: 'sw' }`. An event with `data: true` is teal.
+
+**Reading time.** Pass `read: true` to `Kit.mount` in every new figure. Playback then holds each sentence for about 0.17 seconds per word before the next one replaces it. So the narration must change only at events: don't put a running clock or a counter in it. Explain a repeating step in full the first time and briefly after that. If a short moment has to look longer, give the model `pace(t)`, as `figs/airtime-floor.js` does, and say so in the caption.
 
 A figure opens on an interesting moment, never on an empty stage.
 
@@ -60,6 +62,18 @@ Check values and field names, not Wireshark's wording, which changes between ver
 `Auth` in `src/js/auth.js` has MD5, HMAC-MD5, RADIUS (`Auth.radius`), EAP and EAPOL (`Auth.eapol`). `test/auth.test.js` shows how to call them. List `auth` first in your page's `scripts` if you use it.
 
 Addresses: use 10.0.0.0/8 inside, 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24 outside, 2001:db8::/32 for IPv6, and MACs that start 02:00:00.
+
+## Wireless
+Models and packets: `Radio` (`radio.js`) and `RadioPackets` (`radio-packets.js`). Drawing: `Floor` and `Band` (`floor.js`). List the ones you use in `scripts`, in that order. `test/radio.test.js` and `figs/airtime-floor.js` show how to call them.
+
+- `Radio.rssi(from, to, walls)`, `contour`, `best(signal, width)`, `dataTime`, `ackTime`, `contend` (listen before talk, event by event). Places are `{ x, y, dbm, first }` in meters. `first` sets the band: `Radio.FIRST[2.4]`, `[5]` or `[6]`.
+- `new Floor(stage, { size, walls, onMove })`, then `set({ things: { AP1: { x, y, dbm, ap: true, note } } })` when something moves and `update([{ from, to, kind: 'data' | 'ack', lost, p }])` for each moment. `kind: 'ack'` is any control or management frame. The filled area is where the sender is heard at −82 dBm, and the outline is −67 dBm. `floor.over` is an empty group for your own drawing. Multiply by `floor.k`.
+- `new Band(stage, [36, 40, 44, 48])`, or `{ lo, hi, marks: [{ at, text }] }` in MHz, then `update([{ id, span: [low, high], on }])`.
+- `RadioPackets.mgmt(h, type, p => { … })` for any management frame, with `ssid`, `rates`, `rsn` and `element` for its body. `open(h, etherType, name, p => { … })` for a readable data frame, `key(p, { n, … })` for EAPOL-Key, and `data` for an encrypted frame. Judge them with `T.judge(all, { link: 127, prefs: ['wlan.check_checksum:TRUE'] })`.
+
+An AP is a diamond, a controller a rounded rectangle and a client a square. Channels and networks are named, never colored. Yellow stays reserved for the path in use.
+
+Configs are for a Cisco Catalyst 9800 controller (IOS XE), because Juniper Mist and Arista Wi-Fi are run from the cloud. Use `== junos none:` and `== eos none:` to say in words where the same setting lives there.
 
 ## Writing
 - Plain, short, active sentences. American English. Sentence case. No em dashes, no exclamation marks, no emoji, no filler. Use "they" for a person.

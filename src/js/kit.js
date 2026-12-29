@@ -71,7 +71,7 @@
       for (const id in this.nodes) {
         const p = this.pos(id), up = this.nodes[id].up;
         const g = el('g', { class: 'node', role: 'button', tabindex: 0, transform: `translate(${p.x} ${p.y})` },
-          (this.nodes[id].sw ? `<rect class="halo" x="${-r - 9}" y="${-r * 0.7 - 5}" width="${2 * r + 18}" height="${r * 1.4 + 10}" rx="5"/><rect class="disc" x="${-r - 4}" y="${-r * 0.7}" width="${2 * r + 8}" height="${r * 1.4}" rx="3"/>` : `<circle r="${r + 5}" class="halo"/><circle r="${r}" class="disc"/>`) + `<text y="5">${id}</text><text class="badge" y="${up ? -r - 11 : r + 21}"></text>`);
+          (this.nodes[id].ap ? `<path class="halo" d="M0 ${-r - 12}L${r + 15} 0L0 ${r + 12}L${-r - 15} 0Z"/><path class="disc" d="M0 ${-r - 4}L${r + 7} 0L0 ${r + 4}L${-r - 7} 0Z"/>` : this.nodes[id].sw ? `<rect class="halo" x="${-r - 9}" y="${-r * 0.7 - 5}" width="${2 * r + 18}" height="${r * 1.4 + 10}" rx="5"/><rect class="disc" x="${-r - 4}" y="${-r * 0.7}" width="${2 * r + 8}" height="${r * 1.4}" rx="3"/>` : `<circle r="${r + 5}" class="halo"/><circle r="${r}" class="disc"/>`) + `<text y="5">${id}</text><text class="badge" y="${up ? -r - 11 : r + 21}"></text>`);
         g.addEventListener('click', () => this.onNode(id));
         g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.onNode(id); } });
         nodes.append(g);
@@ -123,10 +123,11 @@
     }
   }
 
-  /* Two or more parties, time running down the page. Hosts and servers in `boxes` are drawn as squares. */
+  /* Two or more parties, time running down the page. Hosts and servers in `boxes` are drawn as squares.
+     `boxes` can also be a map from id to 'host', 'sw' (switch or controller) or 'ap'. */
   class Ladder {
     constructor(host, ids, onPacket, boxes = []) {
-      this.host = host; this.ids = ids; this.boxes = boxes;
+      this.host = host; this.ids = ids; this.shape = Array.isArray(boxes) ? Object.fromEntries(boxes.map(b => [b, 'host'])) : boxes;
       this.svg = el('svg', { class: 'ladder', role: 'img' });
       host.append(this.svg);
       this.svg.addEventListener('pointerdown', e => { const m = e.target.closest('[data-key]'); if (m) onPacket(m.dataset.key); });
@@ -147,7 +148,7 @@
         const p = i < n ? 1 : Math.min(1, (pos - n) / 0.6);
         if (e.from) {
           const x0 = xs[e.from], x1 = lerp(x0, xs[e.to], (e.drop ? 0.93 : 1) * p), y0 = y(i), y1 = y0 + 13 * p, dir = x1 > x0 ? 1 : -1;
-          out += `<g data-key="${i}" class="hop${String(i) === pick ? ' sel' : ''}"><line class="hit" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/><line class="msg" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`;
+          out += `<g data-key="${i}" class="hop${String(i) === pick ? ' sel' : ''}${e.data ? ' data' : ''}"><line class="hit" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/><line class="msg" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`;
           if (p === 1) out += e.drop ? cross(x1, y1, 6) : `<path class="tip" d="M${x1} ${y1}l${-9 * dir} -6v10z"/>`;
           out += `<text class="say" x="${(xs[e.from] + xs[e.to]) / 2}" y="${y0 - 2}">${esc((w < 480 && e.short) || e.label)}</text></g>`;
         }
@@ -157,7 +158,7 @@
           prev[id] = e.state[id];
         }
       });
-      for (const id of this.ids) out += `<g class="node" transform="translate(${xs[id]} 24)">${this.boxes.includes(id) ? `<rect class="disc" x="${-Math.max(19, id.length * 4.4 + 8)}" y="-17" width="${2 * Math.max(19, id.length * 4.4 + 8)}" height="34"/>` : '<circle r="19" class="disc"/>'}<text y="5">${esc(id)}</text></g>`;
+      for (const id of this.ids) out += `<g class="node" transform="translate(${xs[id]} 24)">${this.shape[id] === 'ap' ? '<path class="disc" d="M0 -22L30 0L0 22L-30 0Z"/>' : this.shape[id] ? `<rect class="disc" x="${-Math.max(19, id.length * 4.4 + 8)}" y="-17" width="${2 * Math.max(19, id.length * 4.4 + 8)}" height="34"${this.shape[id] === 'sw' ? ' rx="6"' : ''}/>` : '<circle r="19" class="disc"/>'}<text y="5">${esc(id)}</text></g>`;
       this.svg.innerHTML = out;
       this.svg.setAttribute('aria-label', `Messages between ${this.ids.join(', ')} so far: ${ev.slice(0, n + 1).filter(e => e.from).map(e => `${e.from} sends ${e.label}${e.drop ? ' (dropped)' : ''}`).join('; ')}`);
     }
@@ -190,6 +191,10 @@
       cancelAnimationFrame(this.raf);
       const tick = now => {
         if (!this.on) return;
+        /* A figure that asks for reading time holds here until its sentence has been up long enough. */
+        const real = Math.max(0, Math.min(100, now - last)) / 1000; this.shown = (this.shown || 0) + real * this.speed;
+        if (this.hold > 0) { this.hold -= real * this.speed; last = now; this.raf = requestAnimationFrame(tick); return; }
+        this.was = this.t;
         this.t = Math.min(this.until, this.t + (Math.max(0, Math.min(100, now - last)) / 1000) * this.speed * (this.m.pace ? this.m.pace(this.t) : 1)); last = now;
         if (this.t >= this.until) this.pause();
         this.show();
@@ -197,7 +202,7 @@
       };
       this.raf = requestAnimationFrame(tick);
     }
-    pause() { this.on = false; cancelAnimationFrame(this.raf); this.bPlay.textContent = 'Play'; }
+    pause() { this.on = false; this.hold = 0; cancelAnimationFrame(this.raf); this.bPlay.textContent = 'Play'; }
     seek(t) { this.t = Math.max(0, Math.min(this.m.duration, t)); this.show(); }
     x(t) { return this.pad + (t / this.m.duration) * (this.w - this.pad); }
     show() {
@@ -287,11 +292,17 @@
   const choices = (host, onPick) => host.addEventListener('change', e => onPick(e.target.name, e.target.value));
 
   /* Every figure has the same parts in the same order. The page supplies <div class="body" id="NAME">. */
-  const mount = (name, { wire = true, side = `<div class="side" id="${name}-table"></div>`, tall = false } = {}) => {
+  const mount = (name, { wire = true, read = false, side = `<div class="side" id="${name}-table"></div>`, tall = false } = {}) => {
     const b = document.getElementById(name); if (!b) return null;
     b.innerHTML = `<div class="stage" id="${name}-stage"></div><p class="say" id="${name}-say"></p>${side}<div class="player" id="${name}-player"></div>${wire ? `<div class="wire" id="${name}-wire"></div>` : ''}<pre class="cli${tall ? ' tall' : ''}" id="${name}-cli" tabindex="0" aria-label="Device output"></pre>`;
     const $ = k => document.getElementById(`${name}-${k}`), player = new Player($('player'), name);
-    const say = (text, playing) => { $('say').setAttribute('aria-live', playing ? 'off' : 'polite'); setHTML($('say'), esc(text)); };
+    const say = (text, playing) => {
+      if (read && $('say').textContent !== text) {
+        const need = 0.4 + $('say').textContent.split(' ').length * 0.17;
+        if (playing && player.on && $('say').textContent && player.shown < need) { player.hold = need - player.shown; player.t = player.was; return; }
+        player.shown = 0;
+      }
+      $('say').setAttribute('aria-live', playing ? 'off' : 'polite'); setHTML($('say'), esc(text)); };
     /* A chosen packet stays open until time moves. */
     let pick = null, at = -1;
     const choose = k => { player.pause(); pick = String(k); at = player.t; player.show(); };

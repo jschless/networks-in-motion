@@ -6,13 +6,14 @@
   const sized = (host, fn) => { let w = 0; new ResizeObserver(() => { const n = host.clientWidth; if (n && n !== w) { w = n; fn(n); } }).observe(host); };
   let count = 0;
 
-  /* An AP is a diamond, a client is a square. Both can be dragged, or moved with the arrow keys. */
+  /* `over` is an empty group between the walls and the marks, for a figure's own drawing. Multiply metres by `k`.
+     An AP is a diamond, a client is a square. Both can be dragged, or moved with the arrow keys. */
   class Floor {
     constructor(host, { size, walls, onMove }) {
       Object.assign(this, { size, walls, onMove, id: 'floor' + ++count });
       this.svg = svgIn(host, 'floor'); this.svg.setAttribute('role', 'group');
-      this.svg.innerHTML = `<clipPath id="${this.id}"><rect/></clipPath><g clip-path="url(#${this.id})"><g class="heard"></g><g class="edge"></g></g><g class="walls"></g><g class="names"></g><g class="beam"></g><g class="things"></g>`;
-      [this.heard, this.edge, this.wallG, this.names, this.beam, this.things] = ['heard', 'edge', 'walls', 'names', 'beam', 'things'].map(c => this.svg.querySelector('.' + c));
+      this.svg.innerHTML = `<clipPath id="${this.id}"><rect/></clipPath><g clip-path="url(#${this.id})"><g class="heard"></g><g class="edge"></g></g><g class="walls"></g><g class="over"></g><g class="beam"></g><g class="things"></g>`;
+      [this.heard, this.edge, this.wallG, this.over, this.beam, this.things] = ['heard', 'edge', 'walls', 'over', 'beam', 'things'].map(c => this.svg.querySelector('.' + c));
       const go = (id, x, y) => onMove(id, Math.max(1.5, Math.min(size.w - 1.5, Math.round(x * 2) / 2)), Math.max(1.5, Math.min(size.h - 1.5, Math.round(y * 2) / 2)));
       let held = null;
       this.svg.addEventListener('pointerdown', e => { const g = e.target.closest('[data-id]'); if (!g) return; held = g.dataset.id; this.svg.setPointerCapture(e.pointerId); g.focus({ preventScroll: true }); e.preventDefault(); });
@@ -49,16 +50,17 @@
     }
   }
 
-  /* 5 GHz channels from left to right. One row for each AP, so an overlap is a box above a box. */
+  /* Channels from left to right. One row for each AP, so an overlap is a box above a box.
+     list: 20 MHz channel numbers, and spans name the lowest and highest. Or {lo, hi, marks: [{at, text}]} in MHz, and spans are MHz too. */
   class Band {
     constructor(host, list) { this.list = list; this.svg = svgIn(host, 'band5'); this.svg.setAttribute('role', 'img'); sized(host, w => { this.w = w; if (this.args) this.update(...this.args); }); }
     /* rows: [{id, span: [low, high], on: 'data' | 'ack' | undefined}] */
     update(rows) {
       this.args = [rows]; if (!this.w) return;
-      const pad = 54, w = this.w, cw = (w - pad - 8) / this.list.length, H = 26 + rows.length * 28 + 6, x = c => pad + this.list.indexOf(c) * cw;
+      const pad = 54, w = this.w, L = this.list, free = !Array.isArray(L), cw = free ? 0 : (w - pad - 8) / L.length, H = 26 + rows.length * 28 + 6, x = c => (free ? pad + ((c - L.lo) / (L.hi - L.lo)) * (w - pad - 8) : pad + L.indexOf(c) * cw);
       this.svg.setAttribute('viewBox', `0 0 ${w} ${H}`); this.svg.style.height = H + 'px';
-      this.svg.setAttribute('aria-label', rows.map(r => `${r.id} uses channel ${r.span[0] === r.span[1] ? r.span[0] : r.span.join(' and ')}`).join('. '));
-      Kit.setHTML(this.svg, `<text class="lab" x="8" y="18">Channel</text>` + this.list.map(c => `<text class="ch" x="${x(c) + cw / 2 + (this.list.indexOf(c) ? 0 : 6)}" y="18">${c}</text><line class="base" x1="${x(c)}" x2="${x(c)}" y1="26" y2="${H - 4}"/>`).join('') + `<line class="base" x1="${w - 8}" x2="${w - 8}" y1="26" y2="${H - 4}"/>` +
+      this.svg.setAttribute('aria-label', rows.map(r => `${r.id} uses ${Array.isArray(this.list) ? 'channel ' + (r.span[0] === r.span[1] ? r.span[0] : r.span.join(' and ')) : r.span.join(' to ') + ' MHz'}`).join('. '));
+      Kit.setHTML(this.svg, `<text class="lab" x="8" y="18">Channel</text>` + (free ? L.marks.map(m => `<text class="ch" x="${x(m.at)}" y="18">${esc(m.text)}</text><line class="base" x1="${x(m.at)}" x2="${x(m.at)}" y1="26" y2="${H - 4}"/>`) : L.map(c => `<text class="ch" x="${x(c) + cw / 2 + (this.list.indexOf(c) ? 0 : 6)}" y="18">${c}</text><line class="base" x1="${x(c)}" x2="${x(c)}" y1="26" y2="${H - 4}"/>`)).join('') + `<line class="base" x1="${w - 8}" x2="${w - 8}" y1="26" y2="${H - 4}"/>` +
         rows.map((r, i) => { const y = 28 + i * 28, a = x(r.span[0]), b = x(r.span[1]) + cw; return `<text class="lab" x="8" y="${y + 17}">${esc(r.id)}</text><path class="use ${r.on || ''}" d="M${a + 2} ${y + 23}L${a + 9} ${y + 1}H${b - 9}L${b - 2} ${y + 23}Z"/>`; }).join(''));
     }
   }
