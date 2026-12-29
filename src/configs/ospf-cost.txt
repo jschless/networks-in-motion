@@ -1,0 +1,25 @@
+title: Set costs that match your links
+intro: Use the same reference bandwidth on every router. A mix gives you paths nobody planned.
+== ios
+router ospf 1
+ auto-cost reference-bandwidth 100000 ## In Mb/s, so 100 Gb/s costs 1 and 10 Gb/s costs 10.
+ maximum-paths 4 ## How many equal-cost routes to install.
+interface GigabitEthernet0/1
+ ip ospf cost 40 ## Overrides the calculated cost, for traffic leaving this interface only.
+verify: show ip ospf interface brief ## The Cost column shows what OSPF is using now.
+verify: show ip route ospf ## In the brackets, 110 is the administrative distance and the second number is the cost.
+== junos
+set protocols ospf reference-bandwidth 100g ## Takes a unit, unlike the other two.
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 metric 40 ## Overrides the calculated cost for this interface.
+set policy-options policy-statement ECMP then load-balance per-packet ## Despite the name, this balances per flow on current hardware.
+set routing-options forwarding-table export ECMP ## Without this, the route shows several next hops but only one is used for forwarding.
+verify: show ospf interface detail ## Shows the cost of each interface.
+verify: show route forwarding-table destination 6.6.6.6 ## Confirms that more than one next hop reached the forwarding table.
+== eos
+router ospf 1
+   auto-cost reference-bandwidth 100000 ## In Mb/s, the same as IOS.
+   maximum-paths 4 ## How many equal-cost routes to install. The default depends on the platform.
+interface Ethernet1
+   ip ospf cost 40 ## Overrides the calculated cost, for traffic leaving this interface only.
+verify: show ip ospf interface brief ## The Cost column shows what OSPF is using now.
+verify: show ip route ospf ## Equal-cost routes list one next hop per line.

@@ -1,0 +1,75 @@
+<!--{"plane": "ctl", "title": "Gateway redundancy: HSRP and VRRP", "short": "Gateway redundancy: HSRP and VRRP", "blurb": "How two routers share one gateway address, how long a failover really takes, and why both sometimes think they are in charge.", "lead": "A host knows one default gateway and never looks for another. So two routers share the address, and one of them answers.", "leaves": "Only two routers take part, and both use the default timers and the same preemption setting. The switch, OSPF and the hosts react at once. IOS and other systems add small random delays, and some send a Hello as soon as a priority changes. The gratuitous ARP is sent once here and may be repeated on a real device. IPv6 groups and MD5 packets aren’t shown. Device output imitates IOS and hasn’t been compared with a device.", "scripts": ["fhrp", "fhrp-packets", "figs/fhrp-fail", "figs/fhrp-elect"]}-->
+<section id="fhrp-failover" data-nav="Failover"><h2>The address and the MAC move. The host does nothing</h2>
+<p>A first-hop redundancy protocol (FHRP) gives two routers a virtual IP address and a virtual MAC address. The active router answers for both. When it dies, the other one takes them over. HSRP is Cisco’s protocol. VRRP is the open standard.</p><figure aria-labelledby="fhrp-fail-t">
+  <div class="fighead" id="fhrp-fail-set"><h3 id="fhrp-fail-t">Fail the gateway <small>Figure [[fig:fhrp-fail]]. Pick what breaks. Click a router to change its priority, or S1 to see its MAC table. Pause and open any message.</small></h3>
+<fieldset><legend>Protocol</legend><div class="seg-ctl">
+<label><input type="radio" name="fhrp-fail-proto" id="fhrp-fail-proto0" value="hsrp" checked><span>HSRP v2</span></label>
+<label><input type="radio" name="fhrp-fail-proto" id="fhrp-fail-proto1" value="vrrp"><span>VRRP v3</span></label>
+</div></fieldset><fieldset><legend>What happens to R1</legend><div class="seg-ctl">
+<label><input type="radio" name="fhrp-fail-event" id="fhrp-fail-event0" value="power" checked><span>It loses power</span></label>
+<label><input type="radio" name="fhrp-fail-event" id="fhrp-fail-event1" value="uplink"><span>Its uplink fails</span></label>
+<label><input type="radio" name="fhrp-fail-event" id="fhrp-fail-event2" value="back"><span>It comes back</span></label>
+</div></fieldset><fieldset><legend>Preemption</legend><div class="seg-ctl">
+<label><input type="radio" name="fhrp-fail-preempt" id="fhrp-fail-preempt0" value="off"><span>Off</span></label>
+<label><input type="radio" name="fhrp-fail-preempt" id="fhrp-fail-preempt1" value="on" checked><span>On</span></label>
+<label><input type="radio" name="fhrp-fail-preempt" id="fhrp-fail-preempt2" value="wait"><span>On, 30 s after boot</span></label>
+</div></fieldset><fieldset><legend>If R1’s uplink fails</legend><div class="seg-ctl">
+<label><input type="radio" name="fhrp-fail-uplink" id="fhrp-fail-uplink0" value="none" checked><span>Not tracked</span></label>
+<label><input type="radio" name="fhrp-fail-uplink" id="fhrp-fail-uplink1" value="detour"><span>Not tracked, route via R2</span></label>
+<label><input type="radio" name="fhrp-fail-uplink" id="fhrp-fail-uplink2" value="track"><span>Tracked, priority −20</span></label>
+</div></fieldset><div><label class="lbl" for="fhrp-fail-pri" id="fhrp-fail-who">Priority</label><div class="cost-ctl"><button type="button" id="fhrp-fail-less">−10</button><input type="number" id="fhrp-fail-pri" min="1" max="254" inputmode="numeric"><button type="button" id="fhrp-fail-more">+10</button></div></div></div>
+  <div class="body" id="fhrp-fail"></div>
+  <figcaption>R1 is 10.0.10.2, R2 is 10.0.10.3, and A’s gateway is 10.0.10.1. The labels on the links are S1’s ports. The hosts also receive the Hellos and ignore them. The vMAC lane shows the port where S1 has the virtual MAC, and each bar in the bottom lane is an answered ping. The preemption setting applies to both routers, but only a router that has just booted waits.</figcaption>
+</figure>
+<h3 style="margin-top:18px">How long it takes with default timers</h3>
+<div class="two"><dl><dt>HSRP: 7 to 10 seconds</dt><dd>Hellos every 3 seconds, hold time 10. The clock starts at the last Hello, so it depends on when the router died.</dd>
+<dt>VRRP: about 3 to 4 seconds</dt><dd>Advertisements every second. The backup waits three intervals plus a skew of (256 − priority) / 256 of an interval.</dd></dl>
+<dl><dt>Clean shutdown: next to nothing</dt><dd>HSRP sends a Resign. VRRP sends an advertisement with priority 0, and the backup waits only for its skew.</dd>
+<dt>Faster on purpose</dt><dd>Both protocols accept timers below a second, at a cost in CPU. BFD does the same job with one session per neighbor instead of fast Hellos in every group, where the platform supports it.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>A never notices the change, because its ARP entry stays correct. Only the switch has to learn something: the same MAC address is now behind another port. The gratuitous ARP teaches it. If the MAC changed as well, every host would keep sending to a dead address until its ARP entry expired.</p></div><div><p>The protocols watch the LAN, not the way out. A router with a dead uplink still sends perfect Hellos. If it knows a route through its peer, traffic takes a detour that nobody notices. If it doesn’t, the gateway is up and everything behind it is gone. Tracking fixes that by lowering the priority.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p>Tracking works only if the numbers do. The reduced priority has to be lower than the peer’s, and a tie isn’t enough. The peer must also be allowed to preempt. HSRP has preemption off by default and VRRP has it on, which is a classic trap when you move from one to the other. Set R1 to 150 in the figure and see tracking achieve nothing.</p></div><div><p>Preemption has a cost of its own. A rebooted router has its LAN up long before OSPF or BGP has filled its routing table. If it takes over at once, it drops traffic that was flowing well. Give it a preemption delay longer than your routing needs. Or leave preemption off, if you don’t mind which router is active, but then tracking can’t move the role either.</p></div></div>
+<div class="check"><h3>R1 has priority 120 and tracks its uplink with a decrement of 20. R2 has priority 100 and preemption. R1’s uplink fails. What happens?</h3><div>
+<button type="button" data-why="R1’s priority does drop, but only to 100, and a tie never preempts. R2 would need to see 99 or less.">R2 takes over</button>
+<button type="button" data-ok data-why="120 − 20 = 100, the same as R2. An equal priority doesn’t preempt, even with a higher address, so R1 keeps the role and has no way out. Try it in figure [[fig:fhrp-fail]].">R1 stays active</button>
+<button type="button" data-why="A router with an equal priority doesn’t claim the role while it can hear an active one.">Both become active</button></div><output></output></div>
+</section>
+<section id="fhrp-election" data-nav="Election"><h2>Silence is the only signal, so silence elects</h2>
+<p>A router becomes active because it hears nobody better. That makes failover work. It also means that anything that hides the other router’s messages gives you two gateways.</p><figure aria-labelledby="fhrp-elect-t">
+  <div class="fighead" id="fhrp-elect-set"><h3 id="fhrp-elect-t">Start both routers <small>Figure [[fig:fhrp-elect]]. Change one thing on R2 and play the election. Open a message to see the field that decides.</small></h3>
+<fieldset><legend>Protocol</legend><div class="seg-ctl">
+<label><input type="radio" name="fhrp-elect-proto" id="fhrp-elect-proto0" value="hsrp" checked><span>HSRP v2</span></label>
+<label><input type="radio" name="fhrp-elect-proto" id="fhrp-elect-proto1" value="vrrp"><span>VRRP v3</span></label>
+</div></fieldset><fieldset><legend>What is wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="fhrp-elect-fault" id="fhrp-elect-fault0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="fhrp-elect-fault" id="fhrp-elect-fault1" value="group"><span>Group number</span></label>
+<label><input type="radio" name="fhrp-elect-fault" id="fhrp-elect-fault2" value="auth"><span>Password</span></label>
+<label><input type="radio" name="fhrp-elect-fault" id="fhrp-elect-fault3" value="vip"><span>Virtual IP</span></label>
+<label><input type="radio" name="fhrp-elect-fault" id="fhrp-elect-fault4" value="l2"><span>Layer 2 path</span></label>
+</div></fieldset></div>
+  <div class="body" id="fhrp-elect"></div>
+  <figcaption>Every message is multicast. The other router is shown because it is the only one that cares. Regular Hellos and advertisements continue throughout but are drawn only where they change something.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>HSRP states</dt><dd>Initial: interface down. Learn: virtual address not known yet, so it is skipped when you configure one. Listen: hears Hellos, sends none. Speak: takes part in the election. Standby: next in line. Active: forwards.</dd>
+<dt>VRRP states</dt><dd>Initialize: interface down. Backup: listens. Active: forwards and advertises. RFC 9568 renamed Master to Active in 2024. Most command output still says Master.</dd></dl>
+<dl><dt>Both routers active</dt><dd>Check that each can ping the other’s own address. If not, look for a VLAN missing from a trunk. If they can, look for an ACL that blocks UDP 1985 or IP protocol 112, then compare version, group and password.</dd>
+<dt>One active, one standby, some hosts dead</dt><dd>Compare the virtual address on both routers with the gateway on the dead hosts.</dd>
+<dt>The role changes every few seconds</dt><dd>Hellos are being lost. Look for a full link, a busy CPU or an unstable spanning tree.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>VRRP version 3 has a trap of its own. RFC 5798 was unclear about the checksum for IPv4, so some vendors add the IP addresses to the sum and others don’t. RFC 9568 settled it: leave them out. When two vendors disagree, each drops the other’s advertisements and both become active, with matching configurations.</p></div><div><p>VRRP version 3 has no authentication, and the HSRP default password is the word “cisco” in plain text. Any device on the VLAN can claim the gateway with a high priority. VRRP requires a TTL of 255, which proves that a message came from this LAN and nothing more. Use MD5 with HSRP, and filter both protocols on access ports.</p></div></div>
+<div class="check"><h3>Both routers say they are active for group 10. The configurations match, and neither router has logged anything. Where do you look first?</h3><div>
+<button type="button" data-why="Different passwords would leave bad authentication messages in both logs.">The authentication string</button>
+<button type="button" data-ok data-why="With no complaint in either log, the messages aren’t arriving. A VLAN missing from a trunk between the switches, or an ACL on the interface, does exactly this.">The path between them</button>
+<button type="button" data-why="Different priorities are normal. They decide who wins, not whether the routers hear each other.">The priorities</button></div><output></output></div>
+</section>
+<section id="fhrp-design" data-nav="Design"><h2>Choosing and placing the active gateway</h2>
+<h3>Line it up with spanning tree</h3>
+<p>Take a pair of layer 3 switches, D1 and D2, above the access switches. If D1 is the spanning tree root for VLAN 10, the access switches block their links to D2. If D2 is the active gateway for VLAN 10, every frame then goes up to D1 and across the link between D1 and D2 before it is routed. It works, so nobody looks, until that link fills up. Make the same switch the root and the active gateway for each VLAN.</p>
+<div class="two" style="margin-top:18px"><dl><dt>Share the load by VLAN</dt><dd>One group uses one router and leaves the other idle. Make D1 active for half the VLANs and D2 for the rest, and split the spanning tree roots the same way.</dd>
+<dt>HSRP version 1 or 2</dt><dd>Version 1 is still the IOS default. It has groups 0 to 255, sends to 224.0.0.2 and uses MAC 0000.0c07.acXX. Version 2 has groups 0 to 4095, sends to 224.0.0.102, uses 0000.0c9f.fXXX, and adds IPv6. The two don’t work together.</dd>
+<dt>The VRRP owner</dt><dd>The virtual address may be a router’s real interface address. That router is the owner and always uses priority 255. It takes over whenever it is up, whatever the preemption setting. Tracking doesn’t fit it either, so a separate virtual address is usually better.</dd></dl>
+<dl><dt>GLBP</dt><dd>Cisco’s third protocol answers ARP requests with different virtual MACs, so that hosts in one VLAN spread over up to four routers. It is Cisco only and not on every platform. It also works against spanning tree, because no single root fits.</dd>
+<dt>Anycast gateways</dt><dd>In data centers, every leaf can hold the same gateway IP and MAC and route at once. There are no Hellos, no standby and no failover timer. Arista does it for a pair of switches with VARP, and an EVPN fabric does it on every leaf.</dd>
+<dt>Pinging the gateway</dt><dd>The VRRP standard doesn’t let a router answer a ping to a virtual address that it doesn’t own, unless you allow it. A gateway that forwards but doesn’t reply may be healthy.</dd></dl></div>
+</section>
+<section id="fhrp-config" data-nav="Configure"><h2>Configure it</h2>[[config:fhrp-vrrp]]
+[[config:fhrp-hsrp]]</section>
+<section id="fhrp-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:vrrp]]: build a pair, fail the master and time the recovery.</li><li>[[nl:ha-network-design-ceos]]: add uplink tracking to a full campus design.</li><li>[[nl:ip-sla-tracking]]: track a path, not just an interface.</li><li>[[rf:lab33_fhrp_tracking_and_failover]]: write the tracking and preemption logic.</li></ul></section>

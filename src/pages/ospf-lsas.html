@@ -1,0 +1,27 @@
+<!--{"plane": "ctl", "title": "OSPF: the map is made of LSAs", "short": "OSPF 2: LSAs and the database", "blurb": "What each LSA type says, who writes it, how far it travels, and how routers decide which copy is newest.", "lead": "Every router in an area holds the same database. It is a set of small records called link state advertisements, and each type has one job.", "leaves": "Every interface costs 10 and every loopback 1. LS acknowledgments aren’t drawn, and each LSA is shown in an update of its own.", "scripts": ["ospf", "areas", "segment", "packets-ospf", "figs/ospf-common", "figs/lsa"]}-->
+<section id="lsa-types" data-nav="Types"><h2>Each type has a job</h2>
+<p>Every LSA starts with the same 20-byte header and then says something different. The type also decides how far it travels.</p><div class="scroll"><table class="types"><thead><tr><th scope="col">Type</th><th scope="col">Written by</th><th scope="col">What it says</th><th scope="col">How far it goes</th></tr></thead><tbody>
+<tr><th scope="row">1 Router</th><td>Every router, one per area</td><td>My links in this area and what each costs</td><td>Its area</td></tr>
+<tr><th scope="row">2 Network</th><td>The DR of a shared segment</td><td>The routers attached to this segment</td><td>Its area</td></tr>
+<tr><th scope="row">3 Summary</th><td>An ABR</td><td>I can reach this prefix in another area, at this cost</td><td>The area it’s written for</td></tr>
+<tr><th scope="row">4 ASBR summary</th><td>An ABR</td><td>I can reach this ASBR in another area, at this cost</td><td>The area it’s written for</td></tr>
+<tr><th scope="row">5 External</th><td>An ASBR</td><td>This prefix comes from outside OSPF</td><td>The domain, except stub areas and NSSAs</td></tr>
+<tr><th scope="row">7 NSSA external</th><td>An ASBR in an NSSA</td><td>The same, inside an area that bans type 5</td><td>Its NSSA. The ABR translates it to type 5</td></tr></tbody></table></div>
+<p style="margin-top:14px">Types 9, 10 and 11 are opaque LSAs. They carry data for other features, such as traffic engineering and segment routing, across a link, an area or the domain. Type 6 was for multicast and is obsolete.</p>
+<figure aria-labelledby="lsa-t">
+  <div class="fighead" id="lsa-set"><h3 id="lsa-t">Follow an LSA <small>Figure [[fig:lsa]]. Click a router for its database. Pick an LSA to see where it goes and what is in it.</small></h3>
+</div>
+  <div class="body" id="lsa"></div>
+  <figcaption>R1, R2 and R3 share one Ethernet segment, and R3 is the DR. R3 and R4 are ABRs. X is 203.0.113.0/24, redistributed by R1. Y is 198.51.100.0/24, redistributed by R5.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Link state ID is the field that catches people. It is a router ID in types 1 and 4, an interface address in type 2, and a network in types 3, 5 and 7. Always read the type first.</p></div><div><p>Only types 1 and 2 describe topology, so SPF builds its tree from them alone. Types 3, 4, 5 and 7 are hung on that tree afterward. That is why a failure in one area doesn’t make other areas rebuild their trees.</p></div></div>
+</section>
+<section id="newest" data-nav="Newest copy"><h2>The newest copy wins</h2>
+<p>Flooding only works if every router agrees which of two copies is newer. Three header fields settle it.</p><div class="two"><dl><dt>1. Sequence number</dt><dd>Starts at 0x80000001 and rises by one with each new version. Higher wins.</dd><dt>2. Checksum</dt><dd>Compared only if the sequence numbers match. Higher wins.</dd><dt>3. Age</dt><dd>A copy at the maximum age, 3600 seconds, wins. Otherwise the younger one wins, but only if they are more than 15 minutes apart.</dd></dl>
+<dl><dt>Refresh</dt><dd>The originator sends a new version every 1800 seconds, even if nothing changed. An LSA whose author has disappeared therefore ages out.</dd><dt>Withdrawal</dt><dd>To delete an LSA early, its author floods it once more with the age set to 3600.</dd><dt>Self-defense</dt><dd>A router that sees an unknown version of its own LSA, perhaps from before it rebooted, sends a higher sequence number to replace it.</dd></dl></div><div class="check"><h3>Two routers in area 1 show different LSDBs for area 1, and both are Full with their neighbors. What does that mean?</h3><div>
+<button type="button" data-why="Each router computes its own routes, but from an identical database.">Normal, each has its own view</button>
+<button type="button" data-ok data-why="Every router in an area must hold the same LSAs. Compare them by type and advertising router to find the one that differs.">A fault: they should be identical</button>
+<button type="button" data-why="An ABR holds an extra database for each extra area, but its area 1 database still matches.">One of them is an ABR</button></div><output></output></div>
+</section>
+<section id="lsas-config" data-nav="Commands"><h2>See it on a real router</h2>[[config:ospf-database]]</section>
+<section id="lsas-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:ospf-multiarea]]: build three areas and read each router’s database.</li><li>[[rf:lab13_ospf_lsa_flooding_and_lsdb]]: write LSA flooding.</li><li>[[nl:ipv6-ospf3]]: the same ideas in OSPFv3, where addresses move out of types 1 and 2.</li></ul></section>

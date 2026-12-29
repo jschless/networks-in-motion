@@ -1,0 +1,33 @@
+title: Protect an access switch
+intro: This is S3 in figure [[fig:stp-guard]]. Ports 1 and 2 are uplinks and port 3 is for a host. Loop guard goes on uplinks and BPDU guard on host ports.
+== ios
+spanning-tree loopguard default ## Loop guard on every point-to-point port. A blocked port that stops hearing BPDUs stays blocked.
+spanning-tree portfast bpduguard default ## BPDU guard on every port that is running as an edge port.
+errdisable recovery cause bpduguard ## Without this line, a port that BPDU guard shut stays down until someone resets it.
+errdisable recovery interval 600 ## Seconds to wait before trying again. The default is 300.
+interface GigabitEthernet0/3
+ switchport mode access ## A host port.
+ spanning-tree portfast ## Makes it an edge port, which also turns BPDU guard on here.
+note: Loop guard and root guard can’t run on the same port. Some newer IOS XE releases write portfast edge in place of portfast.
+verify: show spanning-tree summary ## Shows whether loop guard and BPDU guard are on by default, and the path cost method.
+verify: show spanning-tree inconsistentports ## A port that loop guard is holding shows Loop Inconsistent.
+verify: show interfaces status err-disabled ## Ports that BPDU guard shut down, with the reason.
+== junos
+set protocols vstp vlan 10 interface ge-0/0/1 bpdu-timeout-action block ##! Loop protection. If BPDUs stop arriving, the port blocks.
+set protocols vstp vlan 10 interface ge-0/0/2 bpdu-timeout-action block ##! The same on the second uplink.
+set protocols vstp vlan 10 interface ge-0/0/3 edge ## A host port, treated as an edge port.
+set protocols vstp bpdu-block-on-edge ##! BPDU guard for every edge port.
+set protocols layer2-control bpdu-block disable-timeout 600 ## Seconds before a blocked port tries again. Without it, the port stays down until someone clears it.
+note: An interface can have root protection or loop protection, not both. These are the names on switches with the ELS command line. Older EX switches keep the timeout under ethernet-switching-options.
+verify: show spanning-tree interface ## A port that loop protection is holding is blocked here.
+verify: clear error bpdu interface ge-0/0/3 ## Not a check, but the way to bring a blocked port back by hand.
+== eos
+spanning-tree guard loop default ## Loop guard on every port.
+spanning-tree edge-port bpduguard default ##! BPDU guard on every edge port.
+errdisable recovery cause bpduguard ## Without this line, a port that BPDU guard shut stays down until someone resets it.
+errdisable recovery interval 600 ## Seconds to wait before trying again. The default is 300.
+interface Ethernet3
+   switchport mode access ## A host port.
+   spanning-tree portfast ## Makes it an edge port, which also turns BPDU guard on here.
+verify: show spanning-tree blockedports ## Lists every port that isn’t forwarding.
+verify: show interfaces status errdisabled ## Ports that BPDU guard shut down, with the reason.

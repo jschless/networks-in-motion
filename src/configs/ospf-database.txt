@@ -1,0 +1,26 @@
+title: Read the database
+intro: These commands change nothing. They show the same LSAs as figure [[fig:lsa]] on a real router.
+== ios
+verify: show ip ospf database ## Every LSA header, grouped by area and type. Start here and compare two routers.
+verify: show ip ospf database router 1.1.1.1 ## Type 1 in full: each link R1 claims, with its cost.
+verify: show ip ospf database network ## Type 2: the DR’s list of who is on each shared segment.
+verify: show ip ospf database summary ## Type 3: networks in other areas, as told by an ABR.
+verify: show ip ospf database asbr-summary ## Type 4: how to reach an ASBR in another area.
+verify: show ip ospf database external ## Type 5: outside routes, with metric type, forwarding address and tag.
+verify: show ip ospf database nssa-external ## Type 7: outside routes that start inside an NSSA.
+== junos
+verify: show ospf database ## Every LSA header. An asterisk marks the ones this router wrote.
+verify: show ospf database router lsa-id 1.1.1.1 detail ## Type 1 in full. Without detail you see only the header.
+verify: show ospf database network detail ## Type 2: who is on each shared segment.
+verify: show ospf database netsummary detail ## Type 3. Junos calls it netsummary.
+verify: show ospf database asbrsummary detail ## Type 4. Junos calls it asbrsummary.
+verify: show ospf database external detail ## Type 5: outside routes.
+verify: show ospf database nssa detail ## Type 7: outside routes that start inside an NSSA.
+== eos
+verify: show ip ospf database ## Every LSA header, grouped by area and type.
+verify: show ip ospf database router 1.1.1.1 ## Type 1 in full: each link R1 claims, with its cost.
+verify: show ip ospf database network ## Type 2: who is on each shared segment.
+verify: show ip ospf database summary ## Type 3: networks in other areas.
+verify: show ip ospf database asbr-summary ## Type 4: how to reach an ASBR in another area.
+verify: show ip ospf database external ## Type 5: outside routes.
+verify: show ip ospf database nssa-external ## Type 7: outside routes that start inside an NSSA.

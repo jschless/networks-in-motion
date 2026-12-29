@@ -1,0 +1,30 @@
+title: Fast detection, throttled reaction
+intro: BFD finds the failure in 150 ms, and the timers react at once but back off if the link keeps flapping. Virtual and software routers usually need slower BFD, such as 300 ms.
+== ios
+interface GigabitEthernet0/1
+ bfd interval 50 min_rx 50 multiplier 3 ## Sends every 50 ms. Three missed in a row means down.
+ ip ospf bfd ## Lets BFD tear down the OSPF neighbor. The line above does nothing without this.
+router ospf 1
+ timers throttle spf 50 200 5000 ## Wait 50 ms, then 200 ms and doubling, up to 5 s.
+ timers throttle lsa 10 100 5000 ## The same idea for writing LSAs.
+ max-metric router-lsa on-startup wait-for-bgp ## After a reload, asks others to route around this router until BGP is ready.
+verify: show bfd neighbors details ## The state should be Up, with OSPF listed as a registered protocol.
+verify: show ip ospf ## Lists the throttle values and when SPF last ran.
+== junos
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection minimum-interval 50 ## Sets both the send and receive interval, in milliseconds.
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 bfd-liveness-detection multiplier 3 ## Three missed in a row means down.
+set protocols ospf spf-options delay 50 ## Waits 50 ms before running SPF.
+set protocols ospf spf-options rapid-runs 3 ## Allows three quick runs before slowing down.
+set protocols ospf spf-options holddown 5000 ## Then waits 5 s. It is a fixed step, not a doubling one.
+set protocols ospf overload timeout 300 ## After a restart, asks others to route around this router for 300 s.
+verify: show bfd session ## The state should be Up, with a detect time of 0.150.
+verify: show ospf log ## Lists each SPF run and what it cost.
+== eos
+interface Ethernet1
+   bfd interval 50 min-rx 50 multiplier 3 ## Sends every 50 ms. Three missed in a row means down.
+router ospf 1
+   bfd default ## Lets BFD tear down every OSPF neighbor. The line above does nothing without this.
+   timers spf delay initial 50 200 5000 ## Wait 50 ms, then 200 ms and doubling, up to 5 s.
+   timers lsa tx delay initial 10 100 5000 ## The same idea for writing LSAs.
+   max-metric router-lsa on-startup wait-for-bgp ## After a reload, asks others to route around this router until BGP is ready.
+verify: show bfd peers ## The state should be Up.

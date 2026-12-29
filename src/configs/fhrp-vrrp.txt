@@ -1,0 +1,41 @@
+title: VRRP version 3 with tracking
+intro: This is R1 from the first figure, the preferred gateway. R2 has the same lines with its own address, 10.0.10.3, and the default priority of 100.
+== ios
+fhrp version vrrp v3 ##! Switches the whole device to version 3. Without it, the address-family form below isn’t accepted.
+track 1 interface GigabitEthernet0/1 line-protocol ## Object 1 is up while the uplink is up. It can’t see a fault farther away. Use IP SLA or a tracked route for that.
+interface GigabitEthernet0/0
+ ip address 10.0.10.2 255.255.255.0 ## R1’s own address. Advertisements come from here.
+ vrrp 10 address-family ipv4 ##! Group 10, for IPv4. The group number sets the virtual MAC, 0000.5e00.010a.
+  address 10.0.10.1 primary ##! The virtual address. This is what hosts use as their gateway.
+  priority 110 ## The default is 100, so R1 wins. The range is 1 to 254.
+  preempt delay minimum 30 ## Preemption is already on in VRRP. This makes R1 wait 30 seconds, so that its routing can converge first.
+  track 1 decrement 20 ##! Uplink down means 110 − 20 = 90, which is below R2’s 100.
+  timers advertise 1000 ##! In milliseconds. One second is the default. Use the same value on every router in the group.
+note: Preemption on R2 matters as much as on R1. It is what lets R2 take over when R1’s priority drops.
+verify: show vrrp brief ## Expect MASTER on one router and BACKUP on the other. MASTER on both means that they can’t hear each other.
+verify: show vrrp detail ## Shows the current priority, the tracked object and the master down interval.
+== junos
+set protocols vrrp version-3 ## The default is version 2, and the two don’t understand each other. This applies to every group on the device.
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.10.2/24 vrrp-group 10 virtual-address 10.0.10.1 ## The group sits under the interface’s own address. The virtual address has no mask.
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.10.2/24 vrrp-group 10 priority 110 ## The default is 100, so R1 wins.
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.10.2/24 vrrp-group 10 preempt hold-time 30 ## Waits 30 seconds before taking over from a lower-priority router.
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.10.2/24 vrrp-group 10 accept-data ## Lets R1 answer pings to the virtual address. Without it, the gateway works but doesn’t reply.
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.10.2/24 vrrp-group 10 track interface ge-0/0/1.0 priority-cost 20 ## Uplink down means 110 − 20 = 90. No separate object is needed.
+note: With version 3, Junos sets the timer with fast-interval in milliseconds and doesn’t use advertise-interval. The default is one second either way.
+note: The hold time counts from the moment the router comes online. A takeover caused by tracking doesn’t wait for it.
+verify: show vrrp summary ## One router should say master and the other backup.
+verify: show vrrp track ## The tracked interface, its cost and the current priority.
+== eos
+track UPLINK interface Ethernet2 line-protocol ## The tracked object has a name here.
+interface Ethernet1
+   no switchport ## Makes this a routed port. On a VLAN interface, leave this out.
+   ip address 10.0.10.2/24 ## R1’s own address.
+   vrrp 10 ipv4 version 3 ##! Set per group. The default is version 2, so a mixed pair ends up with two masters.
+   vrrp 10 ipv4 10.0.10.1 ## The virtual address that hosts use as their gateway.
+   vrrp 10 priority-level 110 ## Older releases call this “priority”.
+   vrrp 10 preempt delay minimum 30 ## Preemption is on by default. This adds the wait.
+   vrrp 10 tracked-object UPLINK decrement 20 ##! Uplink down means 110 − 20 = 90. “shutdown” instead would take the group down.
+   vrrp 10 advertisement interval 1 ## In seconds. One is the default.
+note: Vendors disagree on how to compute the version 3 checksum for IPv4. If EOS and another vendor both become master, look for checksum errors first. On EOS, vrrp ipv4 checksum pseudo-header exclude selects the RFC 9568 method, where the release has it.
+verify: show vrrp brief ## One Master and one Backup per group.
+verify: show track ## Whether the uplink object is up.

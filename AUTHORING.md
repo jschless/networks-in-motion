@@ -1,0 +1,71 @@
+# Writing a chapter
+
+Read REQUIREMENTS.md first. It has the rules. This file has the mechanics.
+
+## Files you own
+For a chapter called NAME (its entry in `src/book.json`):
+
+| File | What |
+|---|---|
+| `src/pages/NAME.html` | Text. First line is a JSON comment: `plane` (`ctl` or `data`), `title`, `short`, `blurb`, `lead`, `leaves`, `scripts` (in load order, models before figures) |
+| `src/js/NAME*.js` | Models and the code that turns their events into packets. No DOM. Works in Node and as one global |
+| `src/js/figs/NAME-*.js` | One file per figure. Wrapped in a block so it leaks no names. Does nothing if its figure isn't on the page |
+| `src/configs/NAME-*.txt` | Annotated configs. Format is described in `tools/configs.py` |
+| `test/NAME.test.js` | Tests for the model and every packet |
+
+Everything else is shared: the kit, `wire.js`, `checks.js`, `configs.js`, `book.css`, `build.py`, `tools/`, `book.json`, other chapters. Don't edit it. If you need a change there, work around it and say what you'd change in your report.
+
+All chapters share one page in the preview, so every `id`, global and figure name must be unique in the book. Start figure names, section ids and check ids with your chapter name or a clear short form of it, and don't use a chapter name alone as an id.
+
+## Page
+Copy the structure of `src/pages/vlans.html`. Sections: `<section id="…" data-nav="Short name"><h2>…</h2>`. Tokens:
+`[[nl:lab]]` and `[[rf:lab]]` link to labs. `[[config:x]]` shows a config. `[[fig:x]]` is a figure's number, so write `figure [[fig:x]]` and `Figure [[fig:x]]. …`.
+
+Figure skeleton: `<figure aria-labelledby="X-t">`, then `.fighead` with `id="X-set"` holding the title and controls, then `<div class="body" id="X"></div>`, then `<figcaption>`. Radios are named `X-key` and arrive in `fig.set((key, value) => …)`.
+
+## Kit
+`const fig = Kit.mount('X', { wire: true, side, tall })` returns null when the figure is absent. Otherwise:
+
+- `fig.$('stage')` and `fig.$('set')`: elements. `fig.player.load({ duration, stops, lanes, axis, draw }, startAt)`.
+  - lanes: `{ label, segs: [{ a, b, kind, text }], ticks: [t] }`. Labels fit about 6 characters. Kinds: `wait` (outline magenta), `work` (magenta), `done` (pale teal), `path` (yellow, path in use), `gap` (hatched, lost), `loop` (dashed).
+  - `draw(t, playing)` redraws everything from the model for time t. Never keep state between calls.
+- `fig.say(text, playing)`, `fig.table(html)`, `fig.cli(html)`, with `Kit.table(head, [{ cells, hot, sel }])` and `Kit.cli(device, command, [{ text, hot }])`. `hot` inverts a row: just changed.
+- `fig.packets(list, make, scope, fallback)`: list of `{ key, text, sub }`, newest first. `make(key)` returns a packet. `scope` changes whenever the same key would mean another packet. Call it only when not playing.
+- `new Kit.Topology(stage, { nodes, hosts, links, zones, onNode, onLink, onPacket: fig.choose })`. Positions are fractions of the stage. `nodes: { S1: { x, y, sw: 1, up: 1 } }`, where `sw` draws a switch and `up` puts the badge above. `hosts: [{ id, x, y }]` with one or two characters. `links: [{ id: 'S1-S2', a, b }]`.
+  - `update({ links: { id: { cost, short, cut, band, sel, block: [node] } }, nodes: { id: { badge, tone, sel } }, moving, zones })`. `cost` is any label and `short` its narrow form. `band` is yellow. Tones: `told` (magenta), `done` (teal).
+  - moving: `{ kind: 'slip' | 'dot', key, from, to, p: 0..1, text, short, hollow, lost }`.
+- `new Kit.Ladder(stage, ids, fig.choose, boxes)`: message ladder for two or more parties. `update(events, position, pickedKey)`, with events `{ from, to, label, short, drop, state: { id: text } }`. See `figs/adjacency.js`. ids in `boxes` are drawn as squares.
+
+A figure opens on an interesting moment, never on an empty stage.
+
+## Packets
+`Wire` in `src/js/wire.js` has finished encoders (`arp`, `ping`, `bpdu`, OSPF) and the parts to build others:
+
+    Wire.udp(h, { sport, dport, name, open }, p => { … }).look('Field to highlight first')
+    Wire.tcp(h, { sport, dport, name, seq, ack, flags: ['SYN'], mss }, p => { … })
+    Wire.frame({ ...h, proto: 112, ttl }, p => { … })          any other IP protocol
+    Wire.icmp6(h, { type, code, name }, p => { … })
+    const p = new Wire.Packet(); Wire.ether(p, h, type, name)   no IP
+
+`h` is `{ smac, dmac, tag, src, dst, ttl, tos, tosName }`. IPv6 is chosen by the address. Inside the body: `p.layer(name, summary, openByDefault)` then `p.f(field, shownValue, bytes, explanation)`. Every field needs an explanation that says why it matters. `p.patch(field, value, bytes)` fills in lengths and checksums afterward. `udpOn`, `tcpOn`, `ip4`, `ip6` and `inet` append to a packet, for tunnels. `Wire.pad(p)` pads a short frame.
+
+Tests: `const T = require('./tshark.js')`. Collect every packet any figure can show, then `T.wellFormed(all)` and `const text = T.judge(all)`. Also check in `text` that Wireshark reads the values you meant.
+
+Addresses: use 10.0.0.0/8 inside, 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24 outside, 2001:db8::/32 for IPv6, and MACs that start 02:00:00.
+
+## Writing
+- Plain, short, active sentences. American English. Sentence case. No em dashes, no exclamation marks, no emoji, no filler. Use "they" for a person.
+- Say how it fails and how you'd notice. Say what the CCIE trap is, if there is one.
+- Explain an abbreviation once.
+- Narration is one to three sentences about this moment, with real names and numbers from the model.
+- Never claim that something was tested on a device.
+
+## Configs
+Find syntax you aren't sure about in the cEOS labs, or with WebSearch in vendor documentation. `## note` explains a line, `##! note` marks one that Batfish can't parse and that you confirmed in documentation. Never use `##!` to silence a line you haven't confirmed. `== junos none: text` is for a platform without the feature.
+
+## Check your work
+    node --test test/NAME*.test.js
+    node tools/look.js NAME --out DIR        then look at the pictures and read the narration it prints
+    python tools/check_configs.py CONFIG …   needs Batfish
+
+You are done when all three are clean, you have looked at every picture at both widths, and you have read every narration sentence.

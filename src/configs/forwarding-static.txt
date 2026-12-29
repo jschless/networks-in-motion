@@ -1,0 +1,38 @@
+title: Two interfaces and a static route
+intro: This is R1 in the first figure: A’s subnet on one side, R2 on the other, and a route to B’s subnet.
+== ios
+interface GigabitEthernet0/1
+ ip address 10.0.1.1 255.255.255.0 ## A’s default gateway. IOS XE puts the subnet in the table as C and this address as L, a /32.
+ no ip proxy-arp ## Stops R1 answering ARP for other subnets. Proxy ARP is on by default here, and it hides wrong masks.
+ no shutdown ## Router ports start shut down.
+interface GigabitEthernet0/2
+ ip address 10.0.12.1 255.255.255.0 ## The link to R2.
+ no ip proxy-arp ## The default is set per interface, so turn it off on each one.
+ no shutdown ## Without this, the interface has no route and the static route below stays out of the table.
+ip route 10.0.2.0 255.255.255.0 10.0.12.2 ## B’s subnet through R2, with distance 1. R2 needs a matching route back to 10.0.1.0/24.
+note: Give the next hop’s address on an Ethernet link. A static route that names only the interface makes R1 send an ARP request for every destination, which works only if R2 runs proxy ARP.
+verify: show ip arp ## The ARP cache. “Incomplete” means R1 asked and nobody answered. Your own addresses have a dash for age.
+verify: show ip route 10.0.2.10 ## The RIB: which prefix matches, where it came from, and the next hop.
+verify: show ip cef 10.0.2.10 ## The FIB: the prefix, next hop and interface that packets really use.
+verify: show adjacency GigabitEthernet0/2 detail ## The ready-made Ethernet header for each next hop: destination MAC, source MAC, then 0800 for IPv4.
+== junos
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.1.1/24 ## A’s default gateway. Addresses go on a unit, not on the port itself.
+set interfaces ge-0/0/2 unit 0 family inet address 10.0.12.1/24 ## The link to R2. Junos ports are enabled unless you disable them.
+set routing-options static route 10.0.2.0/24 next-hop 10.0.12.2 ## B’s subnet through R2. Static routes have preference 5 on Junos, not 1.
+note: Proxy ARP is off unless you configure it. Nothing takes effect until you commit.
+verify: show arp no-resolve ## The ARP cache. no-resolve skips the DNS lookup of each address, which can make the command seem to hang.
+verify: show route 10.0.2.10 ## The RIB. The asterisk marks the active route.
+verify: show route forwarding-table destination 10.0.2.10 ## The FIB: next hop, its type and the outgoing interface.
+== eos
+ip routing ## Off by default on EOS. Without it, the switch has addresses but forwards nothing between subnets.
+interface Ethernet1
+   no switchport ## Ports are layer 2 by default. This one becomes a routed port.
+   ip address 10.0.1.1/24 ## A’s default gateway.
+interface Ethernet2
+   no switchport ## The same for the link to R2.
+   ip address 10.0.12.1/24 ## R1’s side of the link.
+ip route 10.0.2.0/24 10.0.12.2 ## B’s subnet through R2, with distance 1.
+note: Proxy ARP is off by default. The command that shows the hardware FIB depends on the switch platform, so the check below reads the Linux kernel’s copy instead.
+verify: show ip arp ## The ARP cache.
+verify: show ip route 10.0.2.10 ## The RIB: the matching prefix, its distance and metric, and the next hop.
+verify: bash ip route get 10.0.2.10 ## The kernel’s own lookup. EOS copies its routes there, and packets that the CPU sends use them.

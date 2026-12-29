@@ -1,0 +1,13 @@
+title: Summarize area 1
+intro: This is R3 in figure [[fig:sum]]. A second ABR needs the same line, or the individual routes leak out through it.
+== ios
+router ospf 1
+ area 1 range 10.1.0.0 255.255.252.0 ## Replaces N0 to N3 with one type 3. The mask is a normal mask, not a wildcard.
+verify: show ip route 10.1.0.0 255.255.252.0 ## On R3, a route to Null0. It drops traffic for subnets that are down.
+== junos
+set protocols ospf area 0.0.0.1 area-range 10.1.0.0/22 ## Goes under the area that holds the subnets, not under area 0.
+verify: show ospf database netsummary ## Only the /22 should appear in area 0.
+== eos
+router ospf 1
+   area 0.0.0.1 range 10.1.0.0/22 ## Replaces N0 to N3 with one type 3.
+verify: show ip ospf database summary ## Only the /22 should appear in area 0.

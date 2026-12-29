@@ -1,0 +1,53 @@
+title: A hardened trunk
+intro: The same S1. Data VLANs are tagged, the native VLAN is unused, and nothing is negotiated.
+== ios
+vlan 998 ## A parking VLAN for ports nobody uses. It isn’t allowed on any trunk.
+ name PARKING ## A label for people.
+vlan 999 ## A native VLAN that no access port belongs to. A double tag needs an attacker in the native VLAN, and now nobody can be.
+ name NATIVE-UNUSED ## Says why it exists, so nobody puts a host in it.
+vlan dot1q tag native ## Global, for every trunk. Tags the native VLAN on the way out and drops untagged data on the way in. Off by default, so set it on both ends.
+interface GigabitEthernet0/1
+ switchport mode access ## Never leave this port on its default. With dynamic auto, a host that speaks DTP can turn it into a trunk.
+ switchport access vlan 10 ## Untagged frames from A belong to VLAN 10. Don’t use VLAN 1 for users.
+interface GigabitEthernet0/3
+ switchport mode access ## An unused port, set to access so it can’t become a trunk.
+ switchport access vlan 998 ## Parked, and not in the native VLAN. Parking ports there would give an attacker the VLAN they need.
+ shutdown ## A closed port can’t be misused by plugging into it.
+interface GigabitEthernet0/24
+ switchport mode trunk ## Always a trunk, whatever the far end says.
+ switchport nonegotiate ## Sends no DTP. The far end must be set to trunk by hand.
+ switchport trunk native vlan 999 ## The default is VLAN 1. Change both ends together, because a mismatch leaks frames or blocks VLANs.
+ switchport trunk allowed vlan 10,20 ## The native VLAN isn’t listed, so an untagged data frame has nowhere to go.
+note: Some Catalyst models lack vlan dot1q tag native. The unused native VLAN alone already stops the double tag.
+verify: show interfaces trunk ## Native vlan 999 on both ends, status “trunking”, and only 10 and 20 allowed.
+verify: show interfaces GigabitEthernet0/24 switchport ## Administrative mode “trunk” and “Negotiation of Trunking: Off”.
+verify: show vlan dot1q tag native ## Whether native VLAN tagging is on.
+== junos
+set vlans USERS vlan-id 10 ## Ports refer to the VLAN by name.
+set vlans VOICE vlan-id 20 ## The number is what goes in the tag.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode access ## Junos has no DTP, so a host can’t negotiate a trunk.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members USERS ## Untagged frames from A belong to VLAN 10.
+set interfaces ge-0/0/3 disable ## Closes an unused port.
+set interfaces ge-0/0/23 unit 0 family ethernet-switching interface-mode trunk ## Tags every member VLAN. With no native-vlan-id, it doesn’t accept untagged data frames.
+set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members USERS ## Only listed VLANs cross. Avoid “members all”.
+set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members VOICE ## Adds to the list.
+note: The hardening here is a line that isn’t there. Junos has no native VLAN on a trunk until you add native-vlan-id to the interface. If the far end is a Cisco switch with an untagged native VLAN, its untagged data is dropped here.
+verify: show ethernet-switching interface ge-0/0/23 ## Each VLAN on the port and whether it is tagged. None should be untagged.
+verify: show configuration interfaces ge-0/0/23 ## There should be no native-vlan-id.
+== eos
+vlan 998 ## A parking VLAN for ports nobody uses.
+   name PARKING ## A label for people.
+interface Ethernet1
+   switchport mode access ## The default on EOS. There is no DTP, so a host can’t negotiate a trunk.
+   switchport access vlan 10 ## Untagged frames from A belong to VLAN 10.
+interface Ethernet3
+   switchport access vlan 998 ## An unused port, out of VLAN 1.
+   shutdown ## Closed until someone needs it.
+interface Ethernet24
+   switchport mode trunk ## Always a trunk. There is nothing to negotiate.
+   switchport trunk native vlan tag ##! Tags the native VLAN too, so no VLAN leaves this port untagged. Set per port, where IOS has one global command.
+   switchport trunk allowed vlan 10,20 ## Only these cross.
+note: The native VLAN is 1 by default, as on IOS. Where the far end needs an untagged VLAN, use switchport trunk native vlan 999 instead of the tag form.
+note: Not every EOS release and platform has the native vlan tag line. Type switchport trunk native vlan ? to see. The unused native VLAN protects you without it.
+verify: show interfaces trunk ## The native VLAN and the allowed list. Compare both ends.
+verify: show interfaces Ethernet24 switchport ## The mode and the native VLAN setting for one port.

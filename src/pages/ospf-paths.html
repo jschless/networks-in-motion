@@ -1,0 +1,28 @@
+<!--{"plane": "ctl", "title": "OSPF: from the map to a route", "short": "OSPF 3: SPF and path selection", "blurb": "How each router grows its shortest-path tree, and why a route with a higher cost can still win.", "lead": "Once the databases match, no more conversation is needed. Each router works alone: it computes a tree from the map, then picks one winner for every prefix.", "leaves": "Figure [[fig:spf]] uses a single area of point-to-point links with the same cost in both directions. Figure [[fig:pref]] leaves out N1 and N2 routes, which rank with E1 and E2.", "scripts": ["ospf", "areas", "segment", "packets-ospf", "figs/ospf-common", "figs/spf", "figs/prefer"]}-->
+<section id="spf-tree" data-nav="SPF"><h2>Each router grows its own tree</h2>
+<p>Every router runs the same algorithm on the same map, starting from itself. It always confirms the cheapest candidate next, because no later path could reach that router for less.</p><figure aria-labelledby="spf-t">
+  <div class="fighead" ><h3 id="spf-t">Grow the tree <small>Figure [[fig:spf]]. Click a router to start from it. Click a link to edit its cost.</small></h3>
+<div><label class="lbl" for="spf-cost" id="spf-link">Cost</label><div class="cost-ctl"><button type="button" id="spf-less" aria-label="Lower cost by 10">−10</button><input type="number" id="spf-cost" min="1" max="999" inputmode="numeric"><button type="button" id="spf-more" aria-label="Raise cost by 10">+10</button><button type="button" id="spf-reset">Reset costs</button></div></div></div>
+  <div class="body" id="spf"></div>
+  <figcaption>A question mark means the cost could still drop. Real OSPF sets cost per outgoing interface, so the two directions can differ.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Set R4–R5 to 10 and start from R1. R5 now has two paths at the same cost, and the router output shows two next hops. That is equal-cost multipath, and OSPF gives you nothing else: it never uses a path that costs more.</p></div><div><p>Default costs come from a 100 Mb/s reference, so a 100 Mb/s link and a 100 Gb/s link both cost 1. Raise the reference bandwidth, and set the same value on every router in the domain.</p></div></div>
+<div class="check"><h3>At the starting costs, you raise R1–R2 to 100 to push R1’s traffic for R6 onto R3–R5. Which path does it take?</h3><div>
+<button type="button" data-why="R3 doesn’t use R5 at these costs. Going through R5 costs R3 40, and going through R2 costs it 30.">R1, R3, R5, R6</button>
+<button type="button" data-ok data-why="R1 does move to R3, but R3’s own best path still goes through R2 and R4. A cost change only steers the routers whose sums it changes. Try it in figure [[fig:spf]].">R1, R3, R2, R4, R6</button>
+<button type="button" data-why="That path now costs 120. Going through R3 costs 40.">R1, R2, R4, R6</button></div><output></output></div></section>
+<section id="preference" data-nav="Route preference"><h2>Type beats cost</h2>
+<p>The same prefix can arrive in several ways. OSPF ranks the kind of route before it looks at any number, and this surprises people more than any other rule in the protocol.</p><figure aria-labelledby="pref-t">
+  <div class="fighead" id="pref-set"><h3 id="pref-t">Offer R1 five routes <small>Figure [[fig:pref]]. Click a router to withdraw its route, or to bring it back.</small></h3>
+</div>
+  <div class="body" id="pref"></div>
+  <figcaption>D is 10.9.9.0/24. The cost of an E1 route includes the internal path. The cost of an E2 route doesn’t.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The order is intra-area, inter-area, external type 1, external type 2. OSPF trusts what it can see. An intra-area route comes from the full map, an inter-area route from an ABR’s word, and an external from another protocol entirely.</p></div><div><p>This bites when a backup link sits in the wrong area. Traffic will cross a slow intra-area path rather than a fast one through area 0. Raising costs can’t fix it. Moving the link to the right area can.</p></div></div>
+<div class="check"><h3>An E2 route shows cost 20 on every router, near and far. Is something wrong?</h3><div>
+<button type="button" data-why="E2 leaves it out by design. E1 includes it.">Yes, the internal cost is missing</button>
+<button type="button" data-ok data-why="All E2 routes show only the external metric. When two tie, the router compares its internal cost to each ASBR.">No, but the internal cost still breaks ties</button>
+<button type="button" data-why="That would be true for E1.">Yes, every router should differ</button></div><output></output></div>
+</section>
+<section id="paths-config" data-nav="Configure"><h2>Configure it</h2>[[config:ospf-cost]]</section>
+<section id="paths-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[rf:lab14_ospf_spf_and_route_install]]: write SPF and install the routes.</li><li>[[nl:ospf-bgp-redist]]: make external routes and compare E1 with E2.</li><li>[[nl:debug-ospf-multiarea]]: find the interface change that cut off a router.</li></ul></section>

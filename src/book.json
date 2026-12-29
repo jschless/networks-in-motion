@@ -1,0 +1,23 @@
+[
+ {
+  "part": "Campus",
+  "chapters": [
+   "forwarding",
+   "vlans",
+   "stp",
+   "etherchannel",
+   "intervlan",
+   "fhrp"
+  ]
+ },
+ {
+  "part": "Enterprise routing",
+  "chapters": [
+   "ospf-neighbors",
+   "ospf-lsas",
+   "ospf-paths",
+   "ospf-areas",
+   "ospf-convergence"
+  ]
+ }
+]

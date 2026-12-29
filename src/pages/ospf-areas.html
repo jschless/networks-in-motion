@@ -1,0 +1,41 @@
+<!--{"plane": "ctl", "title": "OSPF: areas decide who hears what", "short": "OSPF 4: Areas, summarization and redistribution", "blurb": "What each area type keeps out, how a summary hides a flapping link, and what redistribution puts at risk.", "lead": "One flat map stops scaling, because every change reaches every router. Areas put walls in the map. What gets through a wall, and in what form, is the design decision.", "leaves": "Every interface costs 10. A real NSSA ABR also handles several translators and overlapping ranges. Virtual links and redistribution loops are described but not drawn.", "scripts": ["ospf", "areas", "segment", "packets-ospf", "figs/ospf-common", "figs/lsa", "figs/summary"]}-->
+<section id="area-types" data-nav="Area types"><h2>Stub areas trade detail for quiet</h2>
+<p>All areas meet at area 0, and inter-area traffic must pass through it. That rule is what keeps routes between areas free of loops. The area type then decides which LSAs the ABR lets in.</p><figure aria-labelledby="area-t">
+  <div class="fighead" id="area-set"><h3 id="area-t">Change the area type <small>Figure [[fig:area]]. Switch area 2 and watch R5’s database shrink.</small></h3>
+<fieldset><legend>Area 2 is</legend><div class="seg-ctl">
+<label><input type="radio" name="area-kind" id="area-kind0" value="normal"><span>Normal</span></label>
+<label><input type="radio" name="area-kind" id="area-kind1" value="stub"><span>Stub</span></label>
+<label><input type="radio" name="area-kind" id="area-kind2" value="tstub"><span>Totally stubby</span></label>
+<label><input type="radio" name="area-kind" id="area-kind3" value="nssa" checked><span>NSSA</span></label>
+</div></fieldset></div>
+  <div class="body" id="area"></div>
+  <figcaption>X is 203.0.113.0/24, redistributed by R1. Y is 198.51.100.0/24, redistributed by R5. A stub area can’t contain an ASBR, so Y disappears when area 2 is a stub.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Use totally stubby for a branch with one way out: it needs a default route and nothing more. Use an NSSA when the branch must also bring in outside routes. Every router in the area must agree on the type, or the Hellos are dropped.</p></div><div><p>An area with no physical link to area 0 can use a virtual link through another area. Treat it as a repair, not a design. It fails with the transit area and can’t cross a stub.</p></div></div>
+<div class="check"><h3>Area 2 is an NSSA. With no default route configured, can R5 reach X, which R1 redistributes in area 1?</h3><div>
+<button type="button" data-why="R4 translates type 7 to type 5 on the way out of the NSSA. Nothing translates type 5 to type 7 on the way in.">Yes, R4 translates it to type 7</button>
+<button type="button" data-ok data-why="Type 5 stops at R4, and on IOS a plain NSSA gets no default route unless you configure one. In figure [[fig:area]], set area 2 to NSSA, click R5 and look for 203.0.113.0.">No, it has no route to X</button>
+<button type="button" data-why="Type 3 carries routes from other OSPF areas. X comes from outside OSPF.">Yes, through a type 3</button></div><output></output></div></section>
+<section id="summaries" data-nav="Summarization"><h2>A summary stops the news</h2>
+<p>Only ABRs and ASBRs can summarize, because every router inside an area must hold the same database. The routing table gets smaller, but the bigger prize is stability.</p><figure aria-labelledby="sum-t">
+  <div class="fighead" id="sum-set"><h3 id="sum-t">Flap a subnet <small>Figure [[fig:sum]]. Click a link to N0, N1, N2 or N3 to take the subnet down or bring it back.</small></h3>
+<fieldset><legend>R3 advertises</legend><div class="seg-ctl">
+<label><input type="radio" name="sum-range" id="sum-range0" value="off" checked><span>Four subnets</span></label>
+<label><input type="radio" name="sum-range" id="sum-range1" value="on"><span>One summary</span></label>
+</div></fieldset></div>
+  <div class="body" id="sum"></div>
+  <figcaption>N0 to N3 are 10.1.0.0/24 to 10.1.3.0/24. On IOS the summary is one line on R3: area 1 range 10.1.0.0 255.255.252.0.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The price is honesty. With the summary on, R5 still sends traffic for a dead subnet all the way to R3. R3 drops it there because it installed a route for the summary to Null0. Without that route, R3 might follow a default route back out and create a loop.</p></div><div><p>A second ABR adds a trap. If one ABR loses its path to a subnet but still advertises the summary, traffic that arrives there needs another way across area 1. Keep the ABRs connected inside the area.</p></div></div>
+<div class="check"><h3>You configure the range on R3 while N3 is down. What does R5 see?</h3><div>
+<button type="button" data-ok data-why="One working subnet is enough. The summary says nothing about which parts are alive.">10.1.0.0/22</button>
+<button type="button" data-why="The range replaces the individual routes.">Three /24 routes</button>
+<button type="button" data-why="The summary needs at least one working subnet, not all of them.">Nothing until N3 returns</button></div><output></output></div>
+</section>
+<section id="redistribution" data-nav="Redistribution"><h2>Redistribution forgets where a route came from</h2>
+<div class="two" style="margin-top:18px"><div><p>Redistribution on one router is safe. On two, a route can leave OSPF at one and come back in at the other, looking like an external route. The routers then prefer the wrong copy, or pass it around in a loop.</p></div><div><p>Tag routes as they enter and refuse that tag on the way back. The external LSA has a 32-bit tag field for this. Open a type 5 in figure [[fig:area]] to see it. Tagging survives new prefixes, which a prefix list doesn’t.</p></div></div>
+</section>
+<section id="areas-config" data-nav="Configure"><h2>Configure it</h2>[[config:ospf-range]]
+[[config:ospf-nssa]]
+[[config:ospf-redistribute]]</section>
+<section id="areas-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:ospf-nssa]]: build an NSSA and watch the translation.</li><li>[[nl:ospf-summarization]]: summarize at an ABR and an ASBR.</li><li>[[nl:ospf-virtual-link]]: repair a split backbone.</li><li>[[nl:redistribution-tags]]: stop a two-way redistribution loop.</li><li>[[rf:lab15_ospf_multi_area_abr]]: write the ABR logic.</li></ul></section>

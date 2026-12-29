@@ -1,0 +1,49 @@
+title: Access ports and a trunk
+intro: This is S1 in the first figure: A in VLAN 10, C in VLAN 20, and a trunk to S2.
+== ios
+vlan 10 ## Creates the VLAN. If it is deleted later, ports assigned to it go inactive.
+ name USERS ## A label for people. The switch uses only the number.
+vlan 20
+ name VOICE ## The name is local, but keep it the same everywhere.
+interface GigabitEthernet0/1
+ switchport mode access ## One VLAN, no tags, and no negotiating a trunk.
+ switchport access vlan 10 ## Untagged frames from A belong to VLAN 10.
+interface GigabitEthernet0/2
+ switchport mode access ## The same for C.
+ switchport access vlan 20 ## Untagged frames from C belong to VLAN 20.
+interface GigabitEthernet0/24
+ switchport mode trunk ## Carries several VLANs and tags the frames.
+ switchport trunk allowed vlan 10,20 ## Only these cross. To add one later, use “add”, because a plain list replaces the old one.
+ switchport nonegotiate ## Stops DTP, so the far end can’t talk this port into another mode.
+note: Older switches also need switchport trunk encapsulation dot1q before the mode command.
+verify: show interfaces trunk ## Check “allowed and active”. A VLAN missing there is silently dropped.
+verify: show mac address-table dynamic ## Which port each address was learned on.
+== junos
+set vlans USERS vlan-id 10 ## Ports refer to the VLAN by name here.
+set vlans VOICE vlan-id 20 ## The number is what goes in the tag.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode access ## One VLAN, no tags.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members USERS ## Untagged frames from A belong to VLAN 10.
+set interfaces ge-0/0/2 unit 0 family ethernet-switching interface-mode access ## The same for C.
+set interfaces ge-0/0/2 unit 0 family ethernet-switching vlan members VOICE ## Untagged frames from C belong to VLAN 20.
+set interfaces ge-0/0/23 unit 0 family ethernet-switching interface-mode trunk ## Tags every VLAN. There is no native VLAN unless you set one.
+set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members USERS ## Only listed VLANs cross.
+set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members VOICE ## Adds to the list. It doesn’t replace what was there.
+note: Older EX switches use port-mode instead of interface-mode.
+verify: show vlans ## An asterisk marks ports that are up.
+verify: show ethernet-switching table ## Which port each address was learned on.
+== eos
+vlan 10 ## Creates the VLAN.
+   name USERS ## A label for people.
+vlan 20
+   name VOICE ## The name is local to this switch.
+interface Ethernet1
+   switchport mode access ## One VLAN, no tags. This is already the default.
+   switchport access vlan 10 ## Untagged frames from A belong to VLAN 10.
+interface Ethernet2
+   switchport mode access ## The same for C.
+   switchport access vlan 20 ## Untagged frames from C belong to VLAN 20.
+interface Ethernet24
+   switchport mode trunk ## Carries several VLANs and tags the frames.
+   switchport trunk allowed vlan 10,20 ## Only these cross. A plain list replaces the old one, as on IOS.
+verify: show interfaces trunk ## Check which VLANs are allowed and active.
+verify: show mac address-table dynamic ## Which port each address was learned on.

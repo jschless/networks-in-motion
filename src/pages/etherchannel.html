@@ -1,0 +1,79 @@
+<!--{"plane": "ctl", "title": "EtherChannel and MLAG: many cables, one link", "short": "EtherChannel and MLAG", "blurb": "How LACP agrees on a bundle, why one flow never fills it, and how two switches pretend to be one.", "lead": "A bundle turns several cables into one link that survives losing a few of them. It works only while both ends agree on which cables belong to it.", "leaves": "The LACP figure doesn’t show standby members, min-links or a cable that fails later. The MLAG figure has no routing: with vPC, both peers also act as the default gateway. vPC consistency checks and the delays after a reload are left out too.", "scripts": ["etherchannel", "etherchannel-packets", "figs/etherchannel-lacp", "figs/etherchannel-hash", "figs/etherchannel-mlag"]}-->
+<section id="lag-bundle" data-nav="LACP"><h2>LACP proves that the cables end where you think</h2>
+<p>Put two cables between two switches and spanning tree blocks one of them. Bundle them, and spanning tree sees one logical port with nothing to block. Cisco calls the bundle an EtherChannel or port channel. Junos calls it aggregated Ethernet. LACP, the Link Aggregation Control Protocol, is how the two ends agree on what is in it.</p><figure aria-labelledby="lag-lacp-t">
+  <div class="fighead" id="lag-lacp-set"><h3 id="lag-lacp-t">Bring up three cables <small>Figure [[fig:lag-lacp]]. Pick a mode for each end and something to go wrong. Click a switch to see its ports. Open an LACPDU.</small></h3>
+<fieldset><legend>S1’s mode</legend><div class="seg-ctl">
+<label><input type="radio" name="lag-lacp-mode1" id="lag-lacp-mode10" value="active" checked><span>Active</span></label>
+<label><input type="radio" name="lag-lacp-mode1" id="lag-lacp-mode11" value="passive"><span>Passive</span></label>
+<label><input type="radio" name="lag-lacp-mode1" id="lag-lacp-mode12" value="on"><span>On</span></label>
+</div></fieldset><fieldset><legend>Far end’s mode</legend><div class="seg-ctl">
+<label><input type="radio" name="lag-lacp-mode2" id="lag-lacp-mode20" value="active" checked><span>Active</span></label>
+<label><input type="radio" name="lag-lacp-mode2" id="lag-lacp-mode21" value="passive"><span>Passive</span></label>
+<label><input type="radio" name="lag-lacp-mode2" id="lag-lacp-mode22" value="on"><span>On</span></label>
+</div></fieldset><fieldset><legend>Third cable</legend><div class="seg-ctl">
+<label><input type="radio" name="lag-lacp-fault" id="lag-lacp-fault0" value="none"><span>Correct</span></label>
+<label><input type="radio" name="lag-lacp-fault" id="lag-lacp-fault1" value="speed"><span>Slow</span></label>
+<label><input type="radio" name="lag-lacp-fault" id="lag-lacp-fault2" value="vlan"><span>Other VLANs</span></label>
+<label><input type="radio" name="lag-lacp-fault" id="lag-lacp-fault3" value="key"><span>Other group</span></label>
+<label><input type="radio" name="lag-lacp-fault" id="lag-lacp-fault4" value="cable" checked><span>Wrong switch</span></label>
+</div></fieldset><fieldset><legend>Port with no partner</legend><div class="seg-ctl">
+<label><input type="radio" name="lag-lacp-alone" id="lag-lacp-alone0" value="no" checked><span>Suspended</span></label>
+<label><input type="radio" name="lag-lacp-alone" id="lag-lacp-alone1" value="yes"><span>Standalone</span></label>
+</div></fieldset></div>
+  <div class="body" id="lag-lacp"></div>
+  <figcaption>One node per port. Host A is behind S1 and host B behind S2. A solid bar is a port that a switch keeps closed. S1 is the spanning tree root. The status column shows what IOS would report. Times are those of IEEE 802.1AX, and a real switch can take longer. EtherChannel guard is off, and so is the RSTP check that blocks a port whose neighbor clearly doesn’t hear it. Either could stop the loop you can make here. Timers use the 30-second rate.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Each LACPDU says who the sender is: a system ID, a key and a port number. A switch bundles only ports that hear the same partner system and the same partner key. That one rule catches a cable in the wrong switch and a port in the wrong group. A port carries traffic only after both ends have set the synchronization bit.</p><p>Mode on skips all of this. If both ends are right, it works. If one isn’t, a switch goes on hashing traffic onto a cable that leads nowhere, or the far end sees separate links and sends broadcasts back. Use it only when the other device can’t run LACP.</p></div><div><p>Two passive ends never speak, so make at least one end active. Most people make both active. What a port does when no partner answers depends on the platform and release. It is suspended, or it runs as a single port. The second choice lets a server boot from the network before its operating system sets up its own bundle.</p><p>LACP doesn’t compare VLAN lists between the two ends. In the figure, S1 notices because its own members differ. If the whole bundle allows VLAN 20 on one side only, it comes up clean and VLAN 20 is silently missing.</p></div></div>
+<h3>Limits and timers</h3>
+<div class="two"><div><p>A bundle on IOS XE has at most eight active members. LACP lets you configure up to 16, and the others stand by. The switch with the lower system priority, then the lower MAC address, chooses. It picks ports with the lowest port priority, then the lowest port number.</p><p>Min-links does the opposite job. A bundle that has lost three of four members is still up, and routing or spanning tree still prefers it, although it is now too small. With min-links it goes down, and traffic takes the other path.</p></div><div><p>LACPDUs go out every 30 seconds or every second, and a port leaves the bundle after three are missed: 90 seconds or 3. A cut cable takes the port down at once, so the timer matters only for failures that leave the light on, such as a media converter in the middle. The fast setting tells the partner how often to send, so set it at both ends.</p><p>On IOS, EtherChannel guard shuts the ports when it sees that the far end doesn’t treat them as one bundle. The log says “etherchannel misconfiguration”. PAgP is an older protocol for the same job, and it works only between Cisco devices.</p></div></div>
+<div class="check"><h3>S1 is set to on, and S2 is set to active. Every cable is good. What happens?</h3><div>
+<button type="button" data-why="S1 runs no LACP at all, so it neither sends nor reads LACPDUs. Active needs active or passive at the other end.">They bundle, because active starts the talking</button>
+<button type="button" data-ok data-why="S1 never asks, so it sends traffic at once. S2 hears nothing and suspends its ports, or runs them separately. That is a black hole or a loop.">S1 shows a working bundle, S2 doesn’t</button>
+<button type="button" data-why="Mode on doesn’t wait for anything. S1 comes up as long as the cables have light.">Both ends stay down</button></div><output></output></div>
+</section>
+<section id="lag-balance" data-nav="Balancing"><h2>A bundle spreads flows, not packets</h2>
+<p>If packets of one flow took different cables, some would overtake others, and TCP would take that for loss. So the switch computes a hash over some header fields, and every packet with the same fields uses the same member.</p><figure aria-labelledby="lag-hash-t">
+  <div class="fighead" id="lag-hash-set"><h3 id="lag-hash-t">Spread the flows <small>Figure [[fig:lag-hash]]. Change what is hashed. Click a member to cut it, and click again to restore it.</small></h3>
+<fieldset><legend>Traffic</legend><div class="seg-ctl">
+<label><input type="radio" name="lag-hash-set" id="lag-hash-set0" value="many"><span>Eight clients</span></label>
+<label><input type="radio" name="lag-hash-set" id="lag-hash-set1" value="few"><span>Three clients</span></label>
+<label><input type="radio" name="lag-hash-set" id="lag-hash-set2" value="router" checked><span>Behind a router</span></label>
+<label><input type="radio" name="lag-hash-set" id="lag-hash-set3" value="pair"><span>One pair, eight sessions</span></label>
+<label><input type="radio" name="lag-hash-set" id="lag-hash-set4" value="big"><span>One large copy</span></label>
+</div></fieldset><fieldset><legend>Hash over</legend><div class="seg-ctl">
+<label><input type="radio" name="lag-hash-by" id="lag-hash-by0" value="mac" checked><span>Source MAC</span></label>
+<label><input type="radio" name="lag-hash-by" id="lag-hash-by1" value="ip"><span>IP addresses</span></label>
+<label><input type="radio" name="lag-hash-by" id="lag-hash-by2" value="port"><span>IPs and ports</span></label>
+</div></fieldset></div>
+  <div class="body" id="lag-hash"></div>
+  <figcaption>Nodes 1 to 4 are the four members, each 1 Gb/s. A flow wants 400 Mb/s, and the large copy wants 4 Gb/s. The hash here is an example: XOR of the input bytes, low three bits, eight buckets dealt out in turn. Real hashes differ by vendor and chip and are mostly unpublished, so expect the same behavior but not the same member. Only traffic from S1 to S2 is shown.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The hash knows nothing about load. It can put two heavy flows on one member and leave another idle. When users report slowness and the bundle’s total looks fine, check the output rate and drops of each member.</p><p>Choose fields that differ between your flows. Between two routers, every frame has the same two MAC addresses. A hash over MAC addresses then uses one member, however many users there are.</p></div><div><p>Each switch hashes only what it sends. The two directions of a flow can use different members, and a change on one switch doesn’t affect the other. With eight buckets, three members get 3, 3 and 2 of them, which is why two, four or eight members spread best with this kind of hash.</p><p>When a member fails, its flows move to the others within a fraction of a second. If the switch deals out all buckets again, healthy flows move as well. That is mostly harmless in a campus. Some data center switches offer resilient hashing, which moves only the flows that must.</p></div></div>
+<div class="check"><h3>A backup between two servers runs as a single TCP session over a bundle of four 10 Gb/s links. It never passes 10 Gb/s. What helps?</h3><div>
+<button type="button" data-why="One session has one pair of ports, so the hash still gives one answer. Ports help when there are many sessions.">Hash over layer 4 ports</button>
+<button type="button" data-why="More members give room for more flows. This one flow still uses one of them.">Add a fifth member</button>
+<button type="button" data-ok data-why="Parallel sessions with different ports can hash to different members, if the hash includes ports. A faster link helps even one flow.">Several parallel sessions, or a faster link</button></div><output></output></div>
+</section>
+<section id="lag-pair" data-nav="MLAG"><h2>MLAG: two switches answer as one</h2>
+<p>A bundle to one switch survives a cable, but not the switch. LACP refuses a bundle that ends on two systems, so the two upstream switches send the same system ID. The switch below needs no special configuration and can’t tell. The general name is MLAG, multichassis link aggregation. NX-OS calls it vPC and Junos calls it MC-LAG.</p><figure aria-labelledby="lag-mlag-t">
+  <div class="fighead" id="lag-mlag-set"><h3 id="lag-mlag-t">One bundle, two switches <small>Figure [[fig:lag-mlag]]. Pick a failure. Click N1, N2 or A to see its output.</small></h3>
+<fieldset><legend>What fails</legend><div class="seg-ctl">
+<label><input type="radio" name="lag-mlag-fail" id="lag-mlag-fail0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="lag-mlag-fail" id="lag-mlag-fail1" value="member"><span>Cable to N1</span></label>
+<label><input type="radio" name="lag-mlag-fail" id="lag-mlag-fail2" value="keepalive"><span>Keepalive</span></label>
+<label><input type="radio" name="lag-mlag-fail" id="lag-mlag-fail3" value="peerlink" checked><span>Peer link</span></label>
+<label><input type="radio" name="lag-mlag-fail" id="lag-mlag-fail4" value="primary"><span>N1</span></label>
+<label><input type="radio" name="lag-mlag-fail" id="lag-mlag-fail5" value="split"><span>Keepalive, then peer link</span></label>
+</div></fieldset></div>
+  <div class="body" id="lag-mlag"></div>
+  <figcaption>This models Cisco vPC on Nexus. N1 is the primary. P and Q are servers with one cable each, which vPC calls orphan ports. All hosts are in VLAN 10. A’s first conversation with each server hashes to its cable to N1, the second to N2. The keepalive runs over the management network. Its contents aren’t published in full, so it isn’t in the packet view. The output of show vpc is shortened.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The two peers stay separate switches with separate configurations. The peer link syncs their MAC and ARP tables and carries frames whose destination sits on the other side. One rule stops loops: a frame that came over the peer link doesn’t leave on a bundle port while the other peer’s own port in that bundle is up.</p><p>When the peer link goes silent, a switch can’t tell a dead peer from a dead cable. The first calls for taking over, the second for stepping back. The keepalive answers that question, so run it over a path that shares nothing with the peer link. It carries no user traffic.</p></div><div><p>Split brain means that both peers think they are in charge. The access switch keeps both links, because both still send the same system ID. The two MAC tables drift apart, and some flows die depending on their hash. If N1 dies after N2 has already stepped back, N2 stays shut until vPC’s auto-recovery feature brings its ports up again.</p><p>Other vendors react differently. On Arista, a peer that loses the peer link takes over, so both become primary. With a heartbeat and dual-primary detection configured, the secondary can shut its ports instead. On Junos, if the peer link fails while the control session is up, the peer set to standby puts its links in LACP standby. The heartbeat is optional on both.</p></div></div>
+<p>Stacking solves the same problem in another way. StackWise and StackWise Virtual join switches into one, with one control plane and one configuration. It is simpler to run, but a software fault or an upgrade can affect all of them at once. An MLAG pair has two control planes, so you can reload one peer at a time, but you must keep two configurations in step.</p>
+<div class="check"><h3>The keepalive between two vPC peers has been down for a week. Nobody has complained. Why care?</h3><div>
+<button type="button" data-why="The keepalive carries no user traffic, and both peers still forward.">The bundle runs at half speed</button>
+<button type="button" data-ok data-why="Without the keepalive, the secondary takes silence on the peer link as proof that the primary is dead, and both go on forwarding.">The next peer link failure becomes a split brain</button>
+<button type="button" data-why="They sync over the peer link, which is still up.">MAC tables stop syncing</button></div><output></output></div>
+</section>
+<section id="lag-config" data-nav="Configure"><h2>Configure it</h2>[[config:etherchannel-lacp]][[config:etherchannel-mlag]]</section>
+<section id="lag-labs" data-nav="Labs"><h2>Now do it on real switches</h2><ul class="labs"><li>[[nl:lacp-etherchannel]]: build a bundle, watch the hash, and test min-links and the fast timer.</li><li>[[nl:ha-network-design-ceos]]: an MLAG pair inside a full campus design, with failures to try.</li></ul></section>

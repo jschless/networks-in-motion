@@ -1,0 +1,53 @@
+title: A LACP trunk of three members
+intro: This is S1’s end of the good bundle in figure [[fig:lag-lacp]]: ports 1 to 3 to S2, carrying VLANs 10 and 20, with the fast timer and a minimum of two links added.
+== ios
+vlan 10,20 ## The VLANs the trunk will carry.
+interface Port-channel1 ## The logical port. Spanning tree, VLANs and QoS look at this one.
+ switchport mode trunk ## Set trunk options here. The members inherit them.
+ switchport trunk allowed vlan 10,20 ## Never change this on one member alone. A member that differs is suspended.
+ port-channel min-links 2 ## Below two working members, the whole bundle goes down and traffic takes another path. The default is 1.
+interface range GigabitEthernet1/0/1 - 3
+ switchport mode trunk ## Members must match the port channel before they can join.
+ switchport trunk allowed vlan 10,20 ## The same list as on the port channel.
+ channel-group 1 mode active ## Runs LACP and speaks first. The other end may be active or passive.
+ lacp rate fast ## Asks S2 to send every second, so a silent failure shows in 3 seconds. The default is 30 and 90. Set it on S2 too, for the other direction.
+spanning-tree etherchannel guard misconfig ## Shuts the ports if the other end doesn’t treat them as one bundle. On by default.
+port-channel load-balance src-dst-mixed-ip-port ## Hashes addresses and ports. This is a global setting, for every bundle on the switch.
+note: Building it with the member ports shut, then enabling both ends, avoids a half-built bundle.
+verify: show etherchannel summary ## P is good. Any s, I or w is a member that isn’t working for you.
+verify: show lacp neighbor ## Every member must show the same partner device ID.
+verify: show interfaces trunk ## Lists Po1 only. If a member appears by itself, it isn’t in the bundle.
+== junos
+set chassis aggregated-devices ethernet device-count 1 ## How many ae interfaces exist. Without this line, ae0 never appears.
+set interfaces ge-0/0/1 ether-options 802.3ad ae0 ## Makes the port a member. It must have no unit of its own.
+set interfaces ge-0/0/2 ether-options 802.3ad ae0 ## Second member.
+set interfaces ge-0/0/3 ether-options 802.3ad ae0 ## Third member.
+set interfaces ae0 aggregated-ether-options lacp active ## Without a lacp line the bundle is static, like mode on. With one, the default is passive.
+set interfaces ae0 aggregated-ether-options lacp periodic fast ## One LACPDU a second. Junos uses this by default, IOS and EOS use 30 seconds.
+set interfaces ae0 aggregated-ether-options minimum-links 2 ## Below two working members, ae0 goes down.
+set vlans USERS vlan-id 10 ## A name for VLAN 10.
+set vlans VOICE vlan-id 20 ## A name for VLAN 20.
+set interfaces ae0 unit 0 family ethernet-switching interface-mode trunk ## All switching configuration goes on ae0, never on the members.
+set interfaces ae0 unit 0 family ethernet-switching vlan members USERS ## Allows VLAN 10.
+set interfaces ae0 unit 0 family ethernet-switching vlan members VOICE ## Allows VLAN 20.
+note: MX routers use gigether-options where EX and QFX switches use ether-options.
+verify: show lacp interfaces ae0 ## The mux state should be Collecting distributing on every member.
+verify: show interfaces ae0 extensive ## Traffic for each member, to see how well the hash spreads it.
+== eos
+vlan 10,20 ## The VLANs the trunk will carry.
+interface Port-Channel1 ## The logical port.
+   switchport mode trunk ## While a port is a member, EOS uses the port channel’s switchport settings.
+   switchport trunk allowed vlan 10,20 ## One list for the whole bundle, so members can’t disagree.
+   port-channel min-links 2 ## Below two working members, the bundle goes down.
+interface Ethernet1
+   channel-group 1 mode active ## Runs LACP and speaks first. The modes have the same names as on IOS.
+   lacp timer fast ## Asks the partner to send every second. IOS says lacp rate fast.
+interface Ethernet2
+   channel-group 1 mode active ## Second member.
+   lacp timer fast ## The timer is set on each port.
+interface Ethernet3
+   channel-group 1 mode active ## Third member.
+   lacp timer fast ## The timer is set on each port.
+note: The hash is set globally with port-channel load-balance, and its options depend on the switch chip.
+verify: show port-channel summary ## Look for P on every member.
+verify: show lacp neighbor ## Every member must show the same partner system.

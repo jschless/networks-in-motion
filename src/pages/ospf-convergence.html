@@ -1,0 +1,30 @@
+<!--{"plane": "ctl", "title": "OSPF: what happens when a link fails", "short": "OSPF 5: Convergence and tuning", "blurb": "Cut a link and follow every millisecond of the outage: detection, flooding, SPF, the black hole and the micro-loop.", "lead": "When a link fails, the maps disagree for a moment, and packets pay for it. Cut one below and see where the time goes.", "leaves": "Figure [[fig:cut]] uses fixed example delays: 5 ms to write an LSA, 5 ms per flooding hop, 2 ms for SPF, and 10 to 30 ms to install routes, with R2 the slowest. Real values depend on platform and load.", "scripts": ["ospf", "areas", "segment", "packets-ospf", "figs/ospf-common", "figs/cut"]}-->
+<div id="cut-top"><figure aria-labelledby="cut-t">
+  <div class="fighead" id="cut-set"><h3 id="cut-t">Cut a link <small>Figure [[fig:cut]]. Click any link to cut it. Pause and click a packet to open it.</small></h3>
+<fieldset><legend>How the failure is noticed</legend><div class="seg-ctl">
+<label><input type="radio" name="cut-detect" id="cut-detect0" value="10" checked><span>Interface down</span></label>
+<label><input type="radio" name="cut-detect" id="cut-detect1" value="150"><span>BFD, 3 × 50 ms</span></label>
+<label><input type="radio" name="cut-detect" id="cut-detect2" value="40000"><span>Dead timer, 40 s</span></label>
+</div></fieldset><fieldset><legend>Wait before SPF</legend><div class="seg-ctl">
+<label><input type="radio" name="cut-spf" id="cut-spf0" value="50" checked><span>50 ms</span></label>
+<label><input type="radio" name="cut-spf" id="cut-spf1" value="5000"><span>5 s</span></label>
+</div></fieldset></div>
+  <div class="body" id="cut"></div>
+  <figcaption>The time axis is stretched where things happen and squeezed where nothing does, so read the labels, not the widths. Router metrics are one higher than the link costs because they include R6’s own loopback. LS acknowledgments are left out.</figcaption>
+</figure>
+</div><section id="outage" data-nav="Anatomy" style="padding-top:20px"><h2>Most of an outage is spent not knowing</h2>
+<div class="two"><div>
+<p>Switch figure [[fig:cut]] to the dead timer and look at the first lane. Flooding and SPF take the same few milliseconds as before, but nothing starts until 40 seconds have passed. That happens whenever the link breaks without the interface going down, for example with a switch in the middle.</p>
+<p>So fix detection first. Prefer links that signal failure directly, and run BFD where they can’t. Tuning SPF timers comes after that.</p></div><div>
+<p>Then look at what follows the black hole. R4 learns first and reroutes through R2, but R2 has slower hardware and still points at R4. Packets bounce between them until R2 catches up. Every router has the right map by then. They just didn’t install it at the same moment.</p>
+<p>Fast reroute (LFA, remote LFA, TI-LFA) removes most of the black hole by choosing a backup next hop before the failure. Micro-loops need their own fix, such as delaying the update or pinning an explicit path until the others catch up.</p></div></div>
+<div class="check"><h3>With BFD at 3 × 50 ms and a 50 ms SPF wait, R4–R6 is cut. Which change shortens the outage most?</h3><div>
+<button type="button" data-ok data-why="Detection falls from 150 ms to 45 ms, a saving of 105 ms. Nothing else on the list can save that much.">Set BFD to 3 × 15 ms</button>
+<button type="button" data-why="This saves 40 ms. Detection is still 150 ms, the largest part of the outage.">Cut the SPF wait to 10 ms</button>
+<button type="button" data-why="Each hop takes only about 5 ms here, so there is little to save.">Halve the flooding delay</button></div><output></output></div>
+</section>
+<section id="tuning" data-nav="Tuning"><h2>Fast when calm, slow when not</h2>
+<p>Every timer here has the same tension. React quickly and one bad link can keep every router busy. React slowly and every failure lasts longer. Throttling gives you both.</p><div class="two"><dl><dt>SPF throttle</dt><dd>Three values: first wait, hold and maximum. The first failure is handled at once. Each further one doubles the hold until things settle.</dd><dt>LSA throttle</dt><dd>The same idea for writing LSAs, so a flapping interface can’t flood the domain.</dd><dt>Carrier delay</dt><dd>How long the router ignores an interface going down. Set it to zero unless something underneath, such as an optical ring, repairs itself.</dd></dl>
+<dl><dt>BFD</dt><dd>One cheap liveness test shared by every protocol. Better than short OSPF Hellos, which load the CPU.</dd><dt>Graceful restart</dt><dd>Neighbors keep forwarding while the control plane restarts. It hides a failure on purpose, so be careful with it beside aggressive BFD.</dd><dt>Max-metric</dt><dd>Advertise the highest cost before maintenance, or after boot until BGP is ready. Traffic moves away before you touch anything.</dd></dl></div></section>
+<section id="conv-config" data-nav="Configure"><h2>Configure it</h2>[[config:ospf-fast]]</section>
+<section id="conv-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:bfd-ospf]]: measure how long OSPF takes to notice silent loss, with and without BFD.</li><li>[[nl:graceful-restart]]: restart a control plane without dropping traffic.</li><li>[[rf:lab17_bfd_for_liveness]]: write the BFD timer logic.</li></ul></section>

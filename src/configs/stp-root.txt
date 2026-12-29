@@ -1,0 +1,38 @@
+title: Choose the root, and protect it
+intro: This is S1 in figure [[fig:tree]], with a host added on port 10. Give S2 priority 8192 so it takes over if S1 fails.
+== ios
+spanning-tree mode rapid-pvst ## Rapid spanning tree, with one tree per VLAN.
+spanning-tree vlan 10,20 priority 4096 ## Lower wins. The default is 32768, and steps must be 4096.
+interface GigabitEthernet0/2
+ spanning-tree guard root ## This port leads to S3. If a better root is heard here, the port blocks.
+interface GigabitEthernet0/3
+ spanning-tree guard root ## The same toward S4. Don’t set it toward S2, which has to be able to take over.
+interface GigabitEthernet0/10
+ switchport mode access ## A host port.
+ spanning-tree portfast ## An edge port. It forwards at once and never causes a topology change.
+ spanning-tree bpduguard enable ## Shuts the port down if a switch turns up here anyway.
+verify: show spanning-tree vlan 10 ## On S1 it should say “This bridge is the root”.
+verify: show spanning-tree inconsistentports ## Lists ports that root guard is blocking.
+== junos
+set protocols vstp vlan 10 bridge-priority 4k ##! Lower wins. VSTP is one tree per VLAN and works with Cisco’s. 4k means 4096.
+set protocols vstp vlan 20 bridge-priority 4k ##! Each VLAN is set separately.
+set protocols vstp vlan 10 interface ge-0/0/2 no-root-port ## Root guard, which Junos calls root protection. If a better root is heard here, the port blocks.
+set protocols vstp vlan 10 interface ge-0/0/3 no-root-port ## The same toward S4. Repeat both lines for VLAN 20.
+set protocols vstp vlan 10 interface ge-0/0/10 edge ## An edge port. It forwards at once and never causes a topology change.
+set protocols vstp bpdu-block-on-edge ##! BPDU guard for every edge port. The port shuts down if a switch turns up there.
+note: For one tree across every VLAN, use the same statements under protocols rstp.
+verify: show spanning-tree bridge ## The root ID should match this switch’s own bridge ID.
+verify: show spanning-tree interface ## Role and state of each port. It lists only the interfaces named in the VSTP configuration.
+== eos
+spanning-tree mode rapid-pvst ## The default is MSTP. Choose this one to work with Cisco’s per-VLAN trees.
+spanning-tree vlan-id 10,20 priority 4096 ##! Lower wins. The default is 32768, and steps must be 4096.
+interface Ethernet2
+   spanning-tree guard root ## This port leads to S3. If a better root is heard here, the port blocks.
+interface Ethernet3
+   spanning-tree guard root ## The same toward S4. Don’t set it toward S2, which has to be able to take over.
+interface Ethernet10
+   switchport mode access ## A host port.
+   spanning-tree portfast ## An edge port. It forwards at once and never causes a topology change.
+   spanning-tree bpduguard enable ## Shuts the port down if a switch turns up here anyway.
+verify: show spanning-tree vlan 10 ## On S1 it should say “This bridge is the root”.
+verify: show spanning-tree blockedports ## Lists every port that isn’t forwarding.

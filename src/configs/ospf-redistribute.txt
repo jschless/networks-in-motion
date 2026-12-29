@@ -1,0 +1,29 @@
+title: Redistribute, and tag what you bring in
+intro: Static routes enter OSPF with tag 100. Any router that sends OSPF routes back the other way should refuse that tag.
+== ios
+route-map STATIC-TO-OSPF permit 10 ## Everything that matches this entry is redistributed.
+ match ip address prefix-list BRANCH ## Names the exact routes, so a new static route can’t slip in.
+ set tag 100 ## Marks where the route came from. The tag travels in the type 5 LSA.
+ set metric-type type-1 ## E1 adds the internal cost, so routers pick the nearest exit.
+ip prefix-list BRANCH seq 5 permit 198.51.100.0/24 ## The one route we mean to share.
+router ospf 1
+ redistribute static subnets route-map STATIC-TO-OSPF ## Without subnets, older versions silently skip anything that isn’t a classful network.
+verify: show ip ospf database external 198.51.100.0 ## Check the metric type and the tag.
+== junos
+set policy-options prefix-list BRANCH 198.51.100.0/24 ## The one route we mean to share.
+set policy-options policy-statement STATIC-TO-OSPF term 1 from protocol static ## Export policy picks routes by the protocol that supplied them.
+set policy-options policy-statement STATIC-TO-OSPF term 1 from prefix-list BRANCH ## Both conditions must hold.
+set policy-options policy-statement STATIC-TO-OSPF term 1 then tag 100 ## Marks where the route came from.
+set policy-options policy-statement STATIC-TO-OSPF term 1 then external type 1 ## E1. The default is E2, as on the other platforms.
+set policy-options policy-statement STATIC-TO-OSPF term 1 then accept ## Without this, OSPF’s default export policy rejects the route.
+set protocols ospf export STATIC-TO-OSPF ## There is no redistribute command. An export policy does the job.
+verify: show ospf database external detail ## Check the metric type and the tag.
+== eos
+ip prefix-list BRANCH seq 5 permit 198.51.100.0/24 ## The one route we mean to share.
+route-map STATIC-TO-OSPF permit 10 ## Everything that matches this entry is redistributed.
+   match ip address prefix-list BRANCH ## Names the exact routes, so a new static route can’t slip in.
+   set tag 100 ## Marks where the route came from.
+   set metric-type type-1 ## E1 adds the internal cost, so routers pick the nearest exit.
+router ospf 1
+   redistribute static route-map STATIC-TO-OSPF ## Subnets are always included.
+verify: show ip ospf database external ## Check the metric type and the tag.

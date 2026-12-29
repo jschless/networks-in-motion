@@ -1,0 +1,46 @@
+title: Bring up one adjacency
+intro: R1’s side of a link to R2 in area 0. Set network type and authentication the same way on both ends.
+== ios
+interface Loopback0
+ ip address 1.1.1.1 255.255.255.255 ## A stable address that stays up when links fail.
+ ip ospf 1 area 0 ## Advertises the loopback so other routers can reach it.
+interface GigabitEthernet0/1
+ ip address 10.0.12.1 255.255.255.0 ## Both ends must use the same subnet and mask.
+ ip ospf 1 area 0 ## Turns OSPF on for this interface and puts it in area 0.
+ ip ospf network point-to-point ## Skips the DR election and its 40-second wait.
+ ip ospf authentication message-digest ## Requires a keyed digest on every OSPF packet.
+ ip ospf message-digest-key 1 md5 EXAMPLE-KEY ## Key ID and key. Both must match on R2.
+router ospf 1 ## The process number is local. R2 can use a different one.
+ router-id 1.1.1.1 ## Fixes the router ID so it can’t change after a reload.
+ passive-interface default ## Sends no Hellos anywhere unless told to.
+ no passive-interface GigabitEthernet0/1 ## Allows neighbors on this link only.
+verify: show ip ospf neighbor ## Look for FULL/ - and the dash. It means no DR on this link.
+verify: show ip ospf interface GigabitEthernet0/1 ## Shows area, network type and timers. Compare it with R2 when stuck.
+== junos
+set interfaces lo0 unit 0 family inet address 1.1.1.1/32 ## A stable address that stays up when links fail.
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.1/24 ## Addresses belong to a logical unit, not the physical port.
+set routing-options router-id 1.1.1.1 ## Set once and shared by every routing protocol.
+set protocols ospf area 0.0.0.0 interface lo0.0 passive ## Advertises the loopback without sending Hellos.
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p ## Turns OSPF on here and skips the DR election.
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 authentication md5 1 key EXAMPLE-KEY ## Key ID and key. Both must match on R2.
+note: Nothing happens until you commit. Interfaces you don’t list never run OSPF, so there is no need for a passive default.
+verify: show ospf neighbor ## The state should read Full.
+verify: show ospf interface ge-0/0/1.0 detail ## Shows area, type, timers and authentication.
+== eos
+ip routing ## Routing is off by default. Without this, OSPF runs but nothing is forwarded.
+interface Loopback0
+   ip address 1.1.1.1/32 ## A stable address that stays up when links fail.
+   ip ospf area 0.0.0.0 ## Advertises the loopback.
+interface Ethernet1
+   no switchport ## Ports are layer 2 by default. This makes it a routed port.
+   ip address 10.0.12.1/24 ## Both ends must use the same subnet and mask.
+   ip ospf area 0.0.0.0 ## Puts the interface in area 0. No process number is needed.
+   ip ospf network point-to-point ## Skips the DR election and its 40-second wait.
+   ip ospf authentication message-digest ## Requires a keyed digest on every OSPF packet.
+   ip ospf message-digest-key 1 md5 0 EXAMPLE-KEY ## The 0 means the key follows in plain text. EOS stores it obscured.
+router ospf 1
+   router-id 1.1.1.1 ## Fixes the router ID so it can’t change after a reload.
+   passive-interface default ## Sends no Hellos anywhere unless told to.
+   no passive-interface Ethernet1 ## Allows neighbors on this link only.
+verify: show ip ospf neighbor ## The state should read FULL.
+verify: show ip ospf interface Ethernet1 ## Shows area, network type and timers.

@@ -1,0 +1,40 @@
+title: Router on a stick
+intro: This is R1 in figure [[fig:ivr-ping]]. The switch end is an ordinary trunk that allows VLANs 10 and 20.
+== ios
+interface GigabitEthernet0/0/0
+ no ip address ## The physical port gets no address here. It would answer for untagged frames.
+ no shutdown ## Router ports start shut down. Subinterfaces stay down until the physical port is up.
+interface GigabitEthernet0/0/0.10
+ encapsulation dot1Q 10 ## Frames with tag 10 belong here. This number does the matching, not the .10 in the name.
+ ip address 10.0.10.1 255.255.255.0 ## The default gateway for VLAN 10. IOS refuses the address until the line above exists.
+interface GigabitEthernet0/0/0.20
+ encapsulation dot1Q 20 ## Frames with tag 20.
+ ip address 10.0.20.1 255.255.255.0 ## The default gateway for VLAN 20.
+note: If a VLAN is native on the switch end, its frames arrive untagged. Use encapsulation dot1Q 99 native on its subinterface, or stop using a native VLAN for hosts.
+note: Routers route by default. A layer 3 switch doesn’t until you enter ip routing.
+verify: show ip interface brief ## Every subinterface up/up. They follow the physical port, so this doesn’t prove that the tags match.
+verify: show ip route connected ## One connected subnet for each VLAN.
+verify: show ip arp ## Hosts from each VLAN, listed under their own subinterface.
+== junos
+set interfaces ge-0/0/0 vlan-tagging ## Turns on tags for the port. Without it, units can’t have a vlan-id.
+set interfaces ge-0/0/0 unit 10 vlan-id 10 ## Frames with tag 10 belong here. The unit number is only a name.
+set interfaces ge-0/0/0 unit 10 family inet address 10.0.10.1/24 ## The default gateway for VLAN 10.
+set interfaces ge-0/0/0 unit 20 vlan-id 20 ## Frames with tag 20.
+set interfaces ge-0/0/0 unit 20 family inet address 10.0.20.1/24 ## The default gateway for VLAN 20.
+note: To accept untagged frames as well, use flexible-vlan-tagging and native-vlan-id on the port, and give one unit the same vlan-id.
+note: On an SRX firewall, each unit also needs a security zone, and a policy must permit the traffic between zones.
+verify: show interfaces terse ge-0/0/0 ## Both units up, each with its address.
+verify: show arp ## Hosts from each VLAN, listed under their own unit.
+== eos
+ip routing ## EOS doesn’t forward between subnets without it. It is off by default.
+interface Ethernet1
+   no switchport ## Subinterfaces need a routed parent port.
+interface Ethernet1.10
+   encapsulation dot1q vlan 10 ## Frames with tag 10 belong here. Note the extra word “vlan”, which IOS doesn’t have.
+   ip address 10.0.10.1/24 ## The default gateway for VLAN 10.
+interface Ethernet1.20
+   encapsulation dot1q vlan 20 ## Frames with tag 20.
+   ip address 10.0.20.1/24 ## The default gateway for VLAN 20.
+note: An Arista switch would normally use SVIs for this. Subinterfaces are more useful toward a provider, or to keep several VRFs apart on one link.
+verify: show ip interface brief ## Both subinterfaces up, each with its address.
+verify: show ip route connected ## One connected subnet for each VLAN.

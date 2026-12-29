@@ -1,0 +1,17 @@
+title: HSRP version 2 with tracking
+intro: The same job on R1 with HSRP. R2 has the same lines with 10.0.10.3 and the default priority of 100.
+== ios
+track 1 interface GigabitEthernet0/1 line-protocol ## Object 1 is up while the uplink is up.
+interface GigabitEthernet0/0
+ ip address 10.0.10.2 255.255.255.0 ## R1’s own address. Hellos come from here.
+ standby version 2 ## The default is version 1. Both routers must agree, or each ignores the other and both become active.
+ standby 10 ip 10.0.10.1 ## The virtual address. Group 10 gives the virtual MAC 0000.0c9f.f00a.
+ standby 10 priority 110 ## The default is 100.
+ standby 10 preempt delay minimum 30 ## Preemption is off by default in HSRP, unlike VRRP. This turns it on and waits 30 seconds first.
+ standby 10 authentication md5 key-string Ch4ngeMe ##! Both routers need the same key. Use your own.
+ standby 10 track 1 decrement 20 ## Uplink down means 110 − 20 = 90. The default decrement is only 10, which would leave a tie at 100.
+note: R2 needs standby 10 preempt too. Without it, tracking lowers R1’s priority and nothing else happens.
+verify: show standby brief ## One router Active, the other Standby. Look for P, which means preempt, on both.
+verify: show standby ## Timers, virtual MAC, tracked object and the last state change.
+== junos none: Junos has no HSRP, which is Cisco’s own protocol. Use VRRP, shown above. In a mixed pair, the Cisco router has to run VRRP too.
+== eos none: EOS has no HSRP. Use VRRP, shown above, or VARP, where both switches forward at the same time.

@@ -1,0 +1,99 @@
+<!--{"plane": "data", "title": "Switching: frames find their own way", "short": "Learning, VLANs and trunks", "blurb": "How a switch learns, what a trunk tag does, how a VLAN goes missing without an error, and how a frame lands in the wrong one.", "lead": "A switch has no map and asks no questions. It watches where frames come from and guesses the rest.", "leaves": "The ping figure doesn’t model unplugged hosts, aging or port security. The native VLAN figure leaves out spanning tree, CDP and DTP. On Cisco switches running a per-VLAN spanning tree, a native VLAN mismatch usually blocks both VLANs on the trunk instead of leaking. The figure also assumes that an access port accepts a frame tagged with its own VLAN. Many switches do, but it varies by platform.", "scripts": ["ospf", "areas", "switching", "packets-ospf", "figs/mac", "vlans", "figs/vlans-native"]}-->
+<section id="learning" data-nav="Learning"><h2>A switch learns from the source and forwards by the destination</h2>
+<p>For every frame, a switch does two things. It records which port the source MAC address arrived on. Then it looks up the destination: one port if it is known, every other port in the VLAN if it isn’t.</p><figure aria-labelledby="mac-t">
+  <div class="fighead" id="mac-set"><h3 id="mac-t">Send a ping <small>Figure [[fig:mac]]. Click a switch to see its table. Pause and open a frame, on and off the trunk.</small></h3>
+<fieldset><legend>A pings</legend><div class="seg-ctl">
+<label><input type="radio" name="mac-to" id="mac-to0" value="B" checked><span>B, same VLAN</span></label>
+<label><input type="radio" name="mac-to" id="mac-to1" value="C"><span>C, another VLAN</span></label>
+</div></fieldset><fieldset><legend>MAC tables</legend><div class="seg-ctl">
+<label><input type="radio" name="mac-start" id="mac-start0" value="empty" checked><span>Empty</span></label>
+<label><input type="radio" name="mac-start" id="mac-start1" value="full"><span>Learned</span></label>
+</div></fieldset><fieldset><legend>Trunk allows</legend><div class="seg-ctl">
+<label><input type="radio" name="mac-trunk" id="mac-trunk0" value="both" checked><span>VLANs 10 and 20</span></label>
+<label><input type="radio" name="mac-trunk" id="mac-trunk1" value="one"><span>VLAN 20 only</span></label>
+</div></fieldset></div>
+  <div class="body" id="mac"></div>
+  <figcaption>A, B and E are in VLAN 10. C and D are in VLAN 20. A trunk frame carries a VLAN tag, and a frame on an access port doesn’t. The native VLAN here is one that nobody uses, so VLANs 10 and 20 are both tagged.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Flooding is normal, not an error. It is how a switch copes with not knowing. A MAC entry disappears after 300 seconds without a frame from that address, and any frame from it starts the clock again.</p>
+<p>It turns into a problem when MAC entries age out while ARP entries don’t. IOS and EOS keep an ARP entry for 4 hours, and Junos for 20 minutes. Suppose two routers share a subnet, and replies leave through the other one. This switch never sees a frame from the host, forgets it after 5 minutes, and floods a busy conversation to every port in the VLAN. You notice because one server’s traffic shows up on every access port. Set the ARP timer below the MAC timer, so that the router’s own ARP request makes the host speak in time.</p></div>
+<div><p>One MAC address can be in only one place in a VLAN. If a switch sees it move back and forth between two ports, IOS logs <code>MACFLAP_NOTIF</code> with the address, the VLAN and both ports. The usual cause is a loop: copies of the same frame arrive from two directions.</p>
+<p>Rule out the harmless causes first. A virtual machine that moves, or a wireless client that roams, changes port once and stays there. A server that uses two links as one, while the switch thinks they are separate, flaps all day. If many addresses flap between the same two ports at once, treat it as a loop and check spanning tree.</p></div></div>
+<div class="check"><h3>A and B are talking happily. Someone runs clear mac address-table on both switches. What do users notice?</h3><div>
+<button type="button" data-ok data-why="The next frame is flooded, the reply teaches the switches again, and traffic returns to one port.">Nothing much</button>
+<button type="button" data-why="Unknown destinations are flooded, not dropped, so frames still arrive.">A short outage</button>
+<button type="button" data-why="The hosts’ ARP caches are untouched. Only the switches forgot.">ARP has to start again</button></div><output></output></div>
+</section>
+<section id="vlans-trunks" data-nav="Trunks"><h2>A trunk carries only what both ends allow</h2>
+<div class="two"><div><p>An access port belongs to one VLAN, and its frames carry no tag. A trunk carries many VLANs, so each frame gets a 4-byte 802.1Q tag with a 12-bit VLAN ID. The tag exists only on the trunk. Open the frames in figure [[fig:mac]] to compare.</p>
+<p>A VLAN missing from a trunk is quiet. Interfaces stay up, other VLANs work, and nothing is logged. When two hosts in one VLAN can’t reach each other across switches, compare the allowed list on both ends of every trunk between them.</p>
+<p>Two traps cause most of it. On IOS and EOS, <code>switchport trunk allowed vlan 30</code> replaces the whole list and cuts off every other VLAN. Use <code>switchport trunk allowed vlan add 30</code>. And allowing a VLAN doesn’t create it. A switch in the middle has to have the VLAN too, or it won’t forward the frames. In <code>show interfaces trunk</code>, the VLAN then appears under “allowed on trunk” but not under “allowed and active”.</p></div>
+<div><p>VLAN IDs run from 1 to 4094. In a tag, 0 means “priority only, no VLAN” and 4095 is reserved. Cisco calls 1 to 1005 the normal range and the rest the extended range.</p>
+<table><thead><tr><th scope="col">Range</th><th scope="col">What to know</th></tr></thead><tbody>
+<tr><th scope="row">1</th><td>The default for every port, and the default native VLAN. It can’t be deleted. Keep users out of it.</td></tr>
+<tr><th scope="row">2 to 1001</th><td>For everyday use.</td></tr>
+<tr><th scope="row">1002 to 1005</th><td>Held for FDDI and Token Ring. On IOS you can’t use or delete them.</td></tr>
+<tr><th scope="row">1006 to 4094</th><td>VTP versions 1 and 2 don’t carry it. Some switches take IDs from here for routed ports, so a VLAN you try to create may already be in use. Check with <code>show vlan internal usage</code>.</td></tr></tbody></table></div></div>
+<h3 style="margin-top:28px">How a port becomes a trunk</h3>
+<div class="two"><div><p>Cisco switches can agree on a trunk with the Dynamic Trunking Protocol (DTP). Junos and EOS don’t have it, so on those you always set the mode yourself. The table assumes both ends are Cisco and in the same VTP domain. DTP messages carry the domain name, and a difference stops the negotiation.</p>
+<p>Two ports left on dynamic auto both wait to be asked, so the link stays an access link. This is a common surprise, because dynamic auto is the default on many Catalysts. A port facing a trunk with <code>nonegotiate</code> is never asked either, so a dynamic port there stays an access port.</p></div>
+<div><table><thead><tr><th scope="col">This end</th><th scope="col">What it does</th><th scope="col">Trunks if the far end is</th></tr></thead><tbody>
+<tr><th scope="row">trunk</th><td>Always a trunk. Still sends DTP.</td><td>trunk, desirable or auto</td></tr>
+<tr><th scope="row">trunk, nonegotiate</th><td>Always a trunk. Sends no DTP.</td><td>trunk only</td></tr>
+<tr><th scope="row">dynamic desirable</th><td>Asks for a trunk.</td><td>trunk, desirable or auto</td></tr>
+<tr><th scope="row">dynamic auto</th><td>Agrees if asked.</td><td>trunk or desirable</td></tr>
+<tr><th scope="row">access</th><td>Never a trunk.</td><td>nothing</td></tr></tbody></table></div></div>
+<p style="margin-top:16px">A port set to trunk doesn’t wait for the far end. If the far end stays an access port, one side tags and the other doesn’t, and only the native VLAN has a chance of working. Negotiation is also a risk: a host that speaks DTP can turn a dynamic port into a trunk and reach every VLAN allowed on it. Set every port to access or trunk by hand.</p>
+<div class="check"><h3>S1 and S2 are both Catalysts, with both ends of the link set to dynamic auto. What do you get?</h3><div>
+<button type="button" data-why="Both ends would agree to a trunk, but neither one asks for it.">A trunk</button>
+<button type="button" data-ok data-why="Each end waits for the other to ask. Set both ends to trunk.">An access link</button>
+<button type="button" data-why="The link comes up and carries traffic for the access VLAN. That is why this is easy to miss.">The port goes down</button></div><output></output></div>
+</section>
+<section id="vlans-native-vlan" data-nav="Native VLAN"><h2>A frame without a tag lands wherever the receiver says</h2>
+<p>One VLAN on a trunk may cross with no tag. This is the native VLAN, and it is VLAN 1 unless you change it. The frame doesn’t say which VLAN it came from, so the receiver files it in its own native VLAN. Both ends have to be set the same, and nothing in the frame can prove that they are.</p><figure aria-labelledby="vlans-native-t">
+  <div class="fighead" id="vlans-native-set"><h3 id="vlans-native-t">Lose a frame on the native VLAN <small>Figure [[fig:vlans-native]]. Set the native VLAN on each end. Then send a frame with two tags and try to stop it.</small></h3>
+<fieldset><legend>A sends</legend><div class="seg-ctl">
+<label><input type="radio" name="vlans-native-send" id="vlans-native-send0" value="normal" checked><span>ARP request for B</span></label>
+<label><input type="radio" name="vlans-native-send" id="vlans-native-send1" value="double"><span>Two tags, to D</span></label>
+</div></fieldset><fieldset><legend>Native on S1</legend><div class="seg-ctl">
+<label><input type="radio" name="vlans-native-s1" id="vlans-native-s10" value="10" checked><span>10</span></label>
+<label><input type="radio" name="vlans-native-s1" id="vlans-native-s11" value="20"><span>20</span></label>
+<label><input type="radio" name="vlans-native-s1" id="vlans-native-s12" value="999"><span>999</span></label>
+</div></fieldset><fieldset><legend>Native on S2</legend><div class="seg-ctl">
+<label><input type="radio" name="vlans-native-s2" id="vlans-native-s20" value="10"><span>10</span></label>
+<label><input type="radio" name="vlans-native-s2" id="vlans-native-s21" value="20" checked><span>20</span></label>
+<label><input type="radio" name="vlans-native-s2" id="vlans-native-s22" value="999"><span>999</span></label>
+</div></fieldset><fieldset><legend>Tag the native VLAN</legend><div class="seg-ctl">
+<label><input type="radio" name="vlans-native-tag" id="vlans-native-tag0" value="off" checked><span>Off</span></label>
+<label><input type="radio" name="vlans-native-tag" id="vlans-native-tag1" value="on"><span>On</span></label>
+</div></fieldset></div>
+  <div class="body" id="vlans-native"></div>
+  <figcaption>A and B are in VLAN 10. C and D are in VLAN 20. VLAN 999 is unused, and the trunk allows only VLANs 10 and 20. Tagging the native VLAN applies to both switches. An inverted row in the table marks a frame that was dropped or landed in a VLAN it didn’t start in. Spanning tree is left out: on Cisco switches it often blocks a mismatched trunk before you see this leak.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><h3>When the ends disagree</h3>
+<p>In the figure as it opens, S1 sends VLAN 10 with no tag and S2 calls that VLAN 20. A’s broadcasts reach D, and B hears nothing. Set S1 to 20 and S2 to 10, and the request gets through but the reply doesn’t.</p>
+<p>On Cisco switches, CDP compares the native VLANs and logs <code>NATIVE_VLAN_MISMATCH</code>. A per-VLAN spanning tree puts the VLAN number inside its BPDUs, notices the difference and blocks both VLANs on that trunk. The log says <code>BLOCK_PVID_LOCAL</code> or <code>BLOCK_PVID_PEER</code>. Between two vendors, you may get the leak and no message at all.</p></div>
+<div><h3>Two tags on purpose</h3>
+<p>Now choose “Two tags, to D” and set both ends to native VLAN 10. The first switch removes the outer tag and adds none, because VLAN 10 is native. The second switch sees the inner tag and obeys it. This is VLAN hopping by double tagging. All of these have to be true:</p>
+<ul><li>The attacker’s access VLAN is the native VLAN of the first switch’s trunk.</li><li>That switch doesn’t tag its native VLAN.</li><li>The victim is on another switch, across the trunk.</li><li>The first switch allows the attacker’s VLAN on the trunk, and the second allows the victim’s.</li></ul>
+<p>D’s answer doesn’t come back, because S1 has no reason to move a frame from VLAN 20 to VLAN 10. So this is good for a single harmful packet, not for a conversation. The exception is a mismatch. With S1 on 10 and S2 on 20, the way back is open as well.</p></div></div>
+<h3 style="margin-top:20px">The fix</h3>
+<p>Use a native VLAN that no access port belongs to, or tag the native VLAN on every trunk. Try each one in the figure: the outer tag stays on, and S2 files the frame in VLAN 10, where it is harmless. Do both if the switch supports it. Taking the victim’s VLAN off S1’s allowed list isn’t a fix, because S1 never reads the inner tag. Taking it off S2’s list works, but then the VLAN doesn’t cross at all.</p>
+<div class="check"><h3>An attacker in VLAN 10 double-tags frames for VLAN 20. The native VLAN is 999 on both ends, and native tagging is off. What does the second switch see?</h3><div>
+<button type="button" data-why="That happens only when VLAN 10 is native. Here it isn’t, so the first switch puts tag 10 back on.">One tag, 20</button>
+<button type="button" data-ok data-why="The first switch removes the outer tag at the access port and adds it again at the trunk. The second switch reads 10, and the frame stays in VLAN 10.">Tag 10, with tag 20 behind it</button>
+<button type="button" data-why="Only VLAN 999 crosses this trunk without a tag, and nobody is in it.">No tag</button></div><output></output></div>
+</section>
+<section id="vlans-more" data-nav="Voice, VTP, private"><h2>Three features built on VLANs</h2>
+<div class="two"><div><h3>Voice VLAN</h3>
+<p>A desk phone has a small switch inside, with a PC plugged in behind it. One access port then serves two VLANs: the PC’s frames have no tag, and the phone’s carry the voice VLAN’s tag. The switch tells the phone which VLAN to use with CDP or LLDP. On IOS, <code>switchport voice vlan 20</code> does this. It isn’t a trunk, because only that one extra VLAN is accepted.</p>
+<p>If a phone gets an address from the PC’s subnet, it never learned its voice VLAN. Check that CDP or LLDP runs on the port.</p></div>
+<div><h3>VTP</h3>
+<p>The VLAN Trunking Protocol (VTP) is a Cisco protocol that copies the VLAN list between switches over trunks. In versions 1 and 2, every server and client in the domain accepts the list with the highest revision number. An old lab switch with the same domain name, the same password and a higher number can delete the production VLANs as soon as you plug it in. Ports in a deleted VLAN go inactive.</p>
+<p>That is why many networks use <code>vtp mode transparent</code> or <code>vtp mode off</code>. Version 3 accepts changes only from one primary server that you name, and it also carries the extended range and private VLANs.</p></div></div>
+<h3 style="margin-top:20px">Private VLANs</h3>
+<p>Sometimes hosts share a subnet but shouldn’t talk to each other, as with hotel rooms or customers’ servers. A private VLAN splits a primary VLAN into secondary ones. A port in the isolated VLAN can reach only promiscuous ports, usually the router. Ports in a community VLAN can reach each other and the promiscuous ports. The trap is that this works only at layer 2. A host can still send its neighbor’s IP packet to the router’s MAC address, and the router will send it back down. Block that with an ACL on the gateway.</p>
+</section>
+<section id="vlans-config" data-nav="Configure"><h2>Configure it</h2>[[config:vlan-trunk]]
+<div style="margin-top:32px">[[config:vlans-hardened]]</div></section>
+<section id="vlans-labs" data-nav="Labs"><h2>Now do it on real switches</h2><ul class="labs"><li>[[nl:vlan-trunks-switchport-basics]]: access ports, trunks, and what breaks when one VLAN is missing from the allowed list.</li><li>[[nl:campus-l2-hardening]]: protect the access ports with PortFast, BPDU guard, root guard and storm control.</li><li>[[rf:lab02_mac_learning_switch]]: write a learning switch.</li><li>[[rf:lab03_vlan_and_trunks]]: add and remove tags in code, and decide which ports a VLAN may leave on.</li></ul></section>

@@ -1,0 +1,63 @@
+title: SVIs on a layer 3 switch, with a routed uplink
+intro: This is D1 in figure [[fig:ivr-ping]], with a routed port added toward a core router at 10.1.1.0.
+== ios
+ip routing ## Off by default on most Catalyst switches. Without it, the SVIs come up and answer pings, but nothing crosses between VLANs.
+vlan 10 ## The SVI below doesn’t create this for you.
+vlan 20 ## The same for VLAN 20.
+interface GigabitEthernet1/0/1
+ switchport mode access ## Host A’s port.
+ switchport access vlan 10 ## With this port up and forwarding, Vlan10 can come up.
+interface GigabitEthernet1/0/2
+ switchport mode access ## Host B’s port.
+ switchport access vlan 20 ## The same for Vlan20.
+interface Vlan10
+ ip address 10.0.10.1 255.255.255.0 ## The default gateway for VLAN 10.
+ no ip proxy-arp ## On by default in IOS. Turning it off makes wrong masks and gateways show up at once.
+ no shutdown ## Harmless if it is already on. Vlan1 is the one that usually starts shut down.
+interface Vlan20
+ ip address 10.0.20.1 255.255.255.0 ## The default gateway for VLAN 20.
+ no ip proxy-arp ## The same for VLAN 20.
+ no shutdown ## The same for VLAN 20.
+interface TenGigabitEthernet1/1/1
+ no switchport ## Makes this a routed port. It leaves its VLANs and spanning tree.
+ ip address 10.1.1.1 255.255.255.254 ## A /31 has exactly two addresses, one for each end.
+ip route 0.0.0.0 0.0.0.0 10.1.1.0 ## Everything else goes to the core. Larger networks use a routing protocol.
+verify: show ip interface brief ## Vlan10 and Vlan20 should be up/up. Up/down means that no port in the VLAN is forwarding.
+verify: show ip route ## With ip routing missing, this shows a short “Default gateway is not set” page and no routes.
+verify: show interfaces TenGigabitEthernet1/1/1 switchport ## “Switchport: Disabled” confirms a routed port.
+== junos
+set vlans USERS vlan-id 10 ## The VLAN itself.
+set vlans USERS l3-interface irb.10 ## Ties the VLAN to its layer 3 interface. Forgetting this is the classic Junos mistake: irb.10 has an address but no VLAN.
+set vlans VOICE vlan-id 20 ## The same for VLAN 20.
+set vlans VOICE l3-interface irb.20 ## The unit number doesn’t have to match the VLAN, but keep them the same.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members USERS ## Host A’s port. Access mode is the default.
+set interfaces ge-0/0/2 unit 0 family ethernet-switching vlan members VOICE ## Host B’s port.
+set interfaces irb unit 10 family inet address 10.0.10.1/24 ## The default gateway for VLAN 10. IRB means integrated routing and bridging.
+set interfaces irb unit 20 family inet address 10.0.20.1/24 ## The default gateway for VLAN 20.
+set interfaces xe-0/1/0 unit 0 family inet address 10.1.1.1/31 ## A routed port. Using family inet instead of ethernet-switching is all it takes.
+set routing-options static route 0.0.0.0/0 next-hop 10.1.1.0 ## Everything else goes to the core.
+note: There is no ip routing command. Junos always routes between interfaces that have addresses.
+note: Proxy ARP is off by default.
+verify: show interfaces terse irb ## Both units up. A unit goes down when every port in its VLAN is down.
+verify: show vlans extensive ## Shows the layer 3 interface next to its VLAN.
+verify: show route protocol direct ## One connected subnet for each VLAN, plus the uplink.
+== eos
+ip routing ## Off by default. Without it, the SVIs come up but nothing crosses between VLANs.
+vlan 10,20 ## The SVIs below don’t create these for you.
+interface Ethernet1
+   switchport access vlan 10 ## Host A’s port. Access mode is the default.
+interface Ethernet2
+   switchport access vlan 20 ## Host B’s port.
+interface Vlan10
+   ip address 10.0.10.1/24 ## The default gateway for VLAN 10.
+interface Vlan20
+   ip address 10.0.20.1/24 ## The default gateway for VLAN 20.
+interface Ethernet49/1
+   no switchport ## Makes this a routed port. EOS takes an unused VLAN number for it internally.
+   ip address 10.1.1.1/31 ## A /31 has exactly two addresses, one for each end.
+ip route 0.0.0.0/0 10.1.1.0 ## Everything else goes to the core.
+note: Proxy ARP is off by default, unlike IOS.
+note: Routed ports and subinterfaces each take an internal VLAN number, from 1006 up unless you set another range.
+verify: show ip interface brief ## Vlan10, Vlan20 and the uplink should all be up.
+verify: show ip route ## The connected subnets and the static default route.
+verify: show vlan internal usage ## Which VLAN numbers routed ports have taken.

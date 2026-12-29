@@ -1,0 +1,49 @@
+<!--{"plane": "ctl", "title": "OSPF: two routers become neighbors", "short": "OSPF 1: Neighbors and DR election", "blurb": "The states an adjacency climbs through, where it gets stuck and why, and how a shared segment picks its DR.", "lead": "Before OSPF shares any routes, two routers have to find each other, agree on the rules and compare databases. Most OSPF faults are a failure at one of these steps.", "leaves": "Packets are encoded byte for byte, but without the optional LLS block that IOS adds. The DR figure shows elections and Hellos only, not the database exchange that follows.", "scripts": ["ospf", "areas", "segment", "packets-ospf", "figs/ospf-common", "figs/adjacency", "figs/dr"]}-->
+<section id="adjacency" data-nav="Adjacency"><h2>Each state proves one thing</h2>
+<p>A neighbor relationship climbs through fixed states. When it gets stuck, the state it stopped in tells you what to check.</p><figure aria-labelledby="adj-t">
+  <div class="fighead" id="adj-set"><h3 id="adj-t">Break an adjacency <small>Figure [[fig:adj]]. Pick a mismatch, play it, then open any message.</small></h3>
+<fieldset><legend>What differs on R2</legend><div class="seg-ctl">
+<label><input type="radio" name="adj-fault" id="adj-fault0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="adj-fault" id="adj-fault1" value="timers"><span>Hello timer</span></label>
+<label><input type="radio" name="adj-fault" id="adj-fault2" value="area"><span>Area</span></label>
+<label><input type="radio" name="adj-fault" id="adj-fault3" value="mtu" checked><span>MTU</span></label>
+<label><input type="radio" name="adj-fault" id="adj-fault4" value="net"><span>Network type</span></label>
+</div></fieldset></div>
+  <div class="body" id="adj"></div>
+  <figcaption>Numbers after DBD are example sequence numbers. Hellos keep going throughout but are drawn only at the start.</figcaption>
+</figure>
+<h3 style="margin-top:18px">Where it stopped, and what to check</h3>
+<div class="two"><dl><dt>No neighbor listed</dt><dd>Interface or OSPF not enabled, passive interface, or a mismatch in timers, area, authentication, stub flag or subnet mask.</dd>
+<dt>Init</dt><dd>You hear them, they don’t hear you. Look for an ACL or a multicast problem in one direction.</dd>
+<dt>2-Way</dt><dd>Normal between two routers that are neither DR nor BDR on a broadcast segment. A fault anywhere else.</dd></dl>
+<dl><dt>ExStart or Exchange</dt><dd>MTU mismatch first. Then a duplicate router ID, or large packets being dropped on the way.</dd>
+<dt>Loading</dt><dd>Requests for LSAs go unanswered. Suspect packet loss or a corrupted LSA.</dd>
+<dt>Full, but no routes</dt><dd>Network type mismatch. Both ends describe the same link in ways that don’t match.</dd></dl></div>
+<div class="check"><h3>R1 shows Exchange and R2 shows ExStart, and neither moves. What do you compare first?</h3><div>
+<button type="button" data-why="A timer mismatch stops the Hellos being accepted at all, so there would be no neighbor to show.">Hello timers</button>
+<button type="button" data-ok data-why="Database descriptions are the first packets to carry the MTU. The side with the smaller MTU rejects them and never leaves ExStart.">Interface MTU</button>
+<button type="button" data-why="Packets from the wrong area are dropped before a neighbor is created.">Area ID</button></div><output></output></div>
+</section>
+<section id="dr-election" data-nav="DR election"><h2>A shared segment elects a spokesman</h2>
+<p>With n routers on one Ethernet segment, full adjacency between every pair would take n(n−1)/2 exchanges, and every LSA would be flooded many times over. So they elect a designated router (DR) and a backup (BDR), and everyone synchronizes with those two only.</p><figure aria-labelledby="dr-t">
+  <div class="fighead" id="dr-set"><h3 id="dr-t">Elect a DR <small>Figure [[fig:dr]]. Click a router to change its priority. Open a Hello to see what it claims.</small></h3>
+<fieldset><legend>What happens</legend><div class="seg-ctl">
+<label><input type="radio" name="dr-scene" id="dr-scene0" value="boot" checked><span>All start together</span></label>
+<label><input type="radio" name="dr-scene" id="dr-scene1" value="late"><span>R4 joins late</span></label>
+<label><input type="radio" name="dr-scene" id="dr-scene2" value="fail"><span>The DR fails</span></label>
+</div></fieldset><div><label class="lbl" for="dr-pri" id="dr-who">Priority</label><div class="cost-ctl"><button type="button" id="dr-less">0</button><input type="number" id="dr-pri" min="0" max="255" inputmode="numeric"><button type="button" id="dr-more">255</button></div></div></div>
+  <div class="body" id="dr"></div>
+  <figcaption>Router IDs are 1.1.1.1 to 4.4.4.4. Every router’s wait timer and dead timer is 40 seconds.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The highest priority wins, then the highest router ID. Priority 0 means never. An election only fills empty seats, so the best router doesn’t take over just by turning up. To move the DR on purpose, set the priorities and then clear OSPF on the current DR.</p></div><div><p>On a hub-and-spoke network, such as DMVPN, the DR must be the hub, because spokes can’t hear each other. Set the spokes to priority 0. On a link with only two routers, set the type to point-to-point: there is no election, no 40-second wait and one less LSA.</p></div></div>
+<div class="check"><h3>R1 has priority 255 and is plugged into a segment where R2 is DR and R3 is BDR. What does R1 become?</h3><div>
+<button type="button" data-why="A sitting DR isn’t replaced. Set R4 to 255 in figure [[fig:dr]] and choose “R4 joins late”.">DR</button>
+<button type="button" data-why="The BDR seat is taken too, and R1 can’t claim it.">BDR</button>
+<button type="button" data-ok data-why="Both seats are full. If R2 fails, R3 becomes DR and R1 wins the empty BDR seat.">Neither, for now</button></div><output></output></div>
+</section>
+<section id="auth" data-nav="Authentication"><h2>Authentication is checked on every packet</h2>
+<div class="two" style="margin-top:18px"><div><p>Type 1 sends the password in plain text, so it only guards against mistakes. Type 2 adds a keyed digest: MD5 originally, or HMAC-SHA with key chains on newer software. The digest follows the OSPF packet, and a rising sequence number blocks replays.</p></div><div><p>A mismatch looks like a timer mismatch: Hellos are dropped and no neighbor appears. Rotate keys by adding the new key everywhere first, then removing the old one. Removing first is how a routine change becomes an outage.</p></div></div>
+</section>
+<section id="nbr-config" data-nav="Configure"><h2>Configure it</h2>[[config:ospf-adjacency]]
+[[config:ospf-dr]]</section>
+<section id="nbr-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:debug-ospf-auth]]: find the adjacency that a key change broke.</li><li>[[nl:ospf-auth]]: configure authentication from scratch.</li><li>[[rf:lab11_ospf_adjacency_fsm]]: write the neighbor state machine.</li><li>[[rf:lab12_ospf_network_types_and_dr_bdr]]: write the DR election.</li></ul></section>

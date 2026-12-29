@@ -1,0 +1,150 @@
+/* Two planes, one path. Magenta: control plane. Teal: data plane. Yellow: the path in use.
+   Failure is never a colour: it is a dashed line, a cross or a hatched gap. */
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#151214);--ink:light-dark(#1b1619,#f3edf0);--soft:light-dark(#655c62,#b3a7ae);--rule:light-dark(#d9d3d6,#40383d);--wash:light-dark(#f6f3f5,#1e1a1d);
+--ctl:light-dark(#a11d63,#f07bb6);--on-ctl:light-dark(#fff,#2a0418);--ctl-wash:light-dark(#fbe3ef,#46182f);
+--data:light-dark(#00707c,#4ccad3);--on-data:light-dark(#fff,#00262a);--data-wash:light-dark(#d5f0f2,#0d3b40);
+--path:light-dark(#ffd91a,#8d7100);--field:light-dark(#8b1553,#5c0f38);--field2:light-dark(#005a64,#063b41)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",Verdana,sans-serif;overflow-x:clip}
+.band{padding-inline:max(16px,calc((100vw - 1200px)/2),4vw)}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.05;font-weight:800;margin:0;letter-spacing:-.015em;text-wrap:balance}
+h2{font-size:clamp(25px,3vw,34px);line-height:1.12;font-weight:800;margin:0 0 14px;letter-spacing:-.01em;text-wrap:balance}
+h3{font-size:19px;line-height:1.3;margin:0}
+p{margin:0 0 14px;max-width:66ch}
+a{color:var(--ctl)}
+/* The chapter header takes the colour of the plane it is about. */
+header{background:var(--field);color:#fff;padding-block:10px 22px}
+header.data{background:var(--field2)}header.book{background:var(--ink);color:var(--bg)}header.book a{color:inherit}
+header .top{display:flex;flex-wrap:wrap;gap:4px 24px;font-size:15px;margin-bottom:12px;align-items:center}
+header .top b{margin-right:auto}
+header a{color:#fff;padding-block:6px}
+header p{margin:12px 0 0;font-size:18px;max-width:74ch}
+.key{display:flex;flex-wrap:wrap;gap:8px 26px;padding-block:14px;font-size:15px;border-bottom:1px solid var(--rule)}
+.key span{display:inline-flex;align-items:center;gap:8px}
+.key svg{width:34px;height:20px;flex:none}
+section{padding-block:clamp(36px,5vw,64px) 0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:0 48px}
+
+/* Figure: same five parts in the same order everywhere. */
+figure{margin:0;container-type:inline-size;padding-block:16px 8px}
+.fighead{display:flex;flex-wrap:wrap;align-items:end;gap:12px 32px;margin-bottom:12px}
+.fighead h3{flex:1 1 240px;font-size:22px;max-width:24em}
+.fighead h3 small{display:block;font-size:15px;font-weight:400;color:var(--soft)}
+fieldset{border:0;margin:0;padding:0}
+legend,.lbl{font-size:14px;color:var(--soft);padding:0;margin-bottom:4px;display:block}
+.seg-ctl{display:flex;flex-wrap:wrap;gap:6px}
+.seg-ctl label{position:relative;display:block}
+.seg-ctl input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.seg-ctl span,button{display:flex;align-items:center;justify-content:center;min-height:44px;padding:4px 14px;border:1.5px solid var(--ink);border-radius:4px;background:var(--bg);color:var(--ink);font-family:inherit;font-weight:600;font-size:15px;line-height:1.2;cursor:pointer}
+.seg-ctl input:checked+span,button.play,button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg-ctl input:focus-visible+span,button:focus-visible,.cost-ctl input:focus-visible{outline:3px solid var(--data);outline-offset:2px}
+.body{display:grid;grid-template-areas:"stage" "say" "player" "side" "wire" "cli";gap:14px 28px}
+.stage{grid-area:stage;background:var(--wash)}.say{grid-area:say;margin:0;min-height:6.4em;font-size:18px;line-height:1.45}
+.side{grid-area:side}.player{grid-area:player}.cli{grid-area:cli}
+@container(min-width:820px){.body{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-areas:"stage say" "stage side" "player player" "wire wire" "cli cli";grid-template-rows:auto 1fr}.say{min-height:6em}}
+table{width:100%;border-collapse:collapse;font-size:15.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+thead th{font-size:14px;font-weight:400;color:var(--soft)}
+/* Inverted means: this just changed, or this is the row to look at. */
+tr.hot{background:var(--ink);color:var(--bg)}
+tr.sel th[scope=row]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px}
+pre{margin:0;padding:14px 16px;background:var(--wash);overflow-x:auto;font:14px/1.55 "Atkinson Hyperlegible Mono",Menlo,Consolas,monospace}
+pre mark{background:var(--ink);color:var(--bg);padding-block:2px}
+figcaption{font-size:15px;color:var(--soft);margin-top:10px;max-width:80ch}
+
+/* Transport */
+.player{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.keys{display:flex;gap:6px}.keys .play{min-width:86px}
+.lanes{position:relative}.lanes svg{display:block;width:100%}
+.lanes input{position:absolute;left:var(--pad);top:0;width:calc(100% - var(--pad));height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y;-webkit-appearance:none;appearance:none}
+.lanes input::-webkit-slider-thumb{-webkit-appearance:none;width:2px;height:100%}
+.lanes input::-moz-range-thumb{width:2px;height:100%;border:0}
+.lanes:focus-within{outline:3px solid var(--data);outline-offset:4px}
+.lanes:not(:has(:focus-visible)){outline:0}
+
+/* Marks */
+svg text{fill:var(--ink);font-family:inherit;font-size:14px}
+.topo,.ladder{display:block;width:100%}
+.topo text,.ladder .say,.ladder .node text{text-anchor:middle}
+.topo .hl{stroke:var(--path);stroke-width:18;opacity:0;stroke-linecap:round}
+.topo .hl.on{opacity:1}
+.link{stroke:var(--ink);stroke-width:2.5}.link.cut{stroke-dasharray:5 7;stroke:var(--soft);stroke-width:2}
+.hit{stroke:transparent;stroke-width:34;pointer-events:stroke}
+.linkbox,.topo .node{cursor:pointer;outline:0}
+.linkbox:hover .link,.linkbox:focus-visible .link,.linkbox.sel .link{stroke-width:6}
+.cost{pointer-events:none}.moving [data-key],.hop{cursor:pointer}.moving .dot:hover{r:9px}
+.zone rect{fill:none;stroke:var(--rule);stroke-width:1.5}.zone.on rect{fill:var(--ctl-wash)}.zone text{font-weight:600}
+.hop.sel .msg,.hop:hover .msg{stroke-width:4.5}
+.cost rect{fill:var(--wash)}.cost text{font-weight:600}
+.cross{stroke:var(--ink);stroke-width:3;fill:none}
+.disc{fill:var(--bg);stroke:var(--ink);stroke-width:2.5}
+.halo{fill:none;stroke:none}
+.node text{font-weight:700}.node .badge{font-weight:400;font-size:13.5px}
+.node.told .disc{fill:var(--ctl-wash);stroke:var(--ctl)}.node.done .disc{fill:var(--data-wash);stroke:var(--data)}
+.topo .node.sel .halo{stroke:var(--ink);stroke-width:2}
+.topo .node:hover .halo,.topo .node:focus-visible .halo{stroke:var(--ink);stroke-width:4}
+.bars line{stroke:var(--ink);stroke-width:6}
+.host rect{fill:var(--ink)}.host text{fill:var(--bg);font-weight:700}
+.dot{fill:var(--data);stroke:var(--bg);stroke-width:1.5}
+.slip rect{fill:var(--ctl);stroke:var(--ctl);stroke-width:1.5}.slip text{fill:var(--on-ctl);font-size:13px;font-weight:600;text-anchor:middle}
+.slip.hollow rect{fill:var(--bg)}.slip.hollow text{fill:var(--ctl)}
+.life{stroke:var(--ink);stroke-width:2.5}.msg{stroke:var(--ctl);stroke-width:2}.tip,.turn{fill:var(--ctl)}
+.ladder .say{font-size:14px;fill:var(--ctl);font-weight:600}.ladder .st{font-weight:700}
+.base{stroke:var(--rule);stroke-width:1}.lab{font-weight:600}.ax{text-anchor:middle;fill:var(--soft);font-size:13px}
+.seg.path{fill:var(--path)}.seg.gap{fill:url(#hatch);stroke:var(--ink);stroke-width:1}.seg.loop{fill:var(--bg);stroke:var(--ink);stroke-width:1.5;stroke-dasharray:4 3}
+.seg.wait{fill:var(--bg);stroke:var(--ctl);stroke-width:1.5}.seg.work{fill:var(--ctl)}.seg.done{fill:var(--data-wash)}
+.tick{fill:var(--ctl)}.segt{font-size:13px}.segt.work{fill:var(--on-ctl)}.segt.path{fill:light-dark(#1b1619,#fff)}
+.segt.gap{paint-order:stroke;stroke:var(--bg);stroke-width:5px}
+.head line{stroke:var(--ink);stroke-width:2}.head path{fill:var(--ink)}
+
+.cost-ctl{display:flex;flex-wrap:wrap;gap:6px}
+.cost-ctl input{width:84px;min-height:44px;border:1.5px solid var(--ink);border-radius:4px;background:var(--bg);color:var(--ink);font-family:inherit;font-weight:600;font-size:16px;text-align:center}
+.check{background:var(--ctl-wash);padding:22px clamp(16px,3vw,32px);margin-top:28px}
+.check h3{max-width:44em}.check div{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.check button{text-align:left;justify-content:start}
+.check output{display:block;max-width:66ch}.check output:not(:empty){margin-top:14px}
+dl{margin:0}dt{font-weight:700;margin-top:12px}dd{margin:0;max-width:62ch}
+.labs li{margin-bottom:10px}.labs{padding-left:20px;margin:0}
+footer{margin-top:clamp(40px,6vw,72px);padding-block:32px 48px;background:var(--wash)}
+@media(max-width:600px){body{font-size:16px}th,td{padding-inline:5px}table{font-size:15px}.seg-ctl span{padding-inline:11px}.fighead h3{width:100%}}
+
+/* Packet view */
+h4{margin:0;font-size:15px}
+.wire{grid-area:wire;display:grid;gap:14px 24px;border-top:2px solid var(--ink);padding-top:14px}
+.wire ul{list-style:none;margin:8px 0 0;padding:0;max-height:300px;overflow-y:auto}
+.wire li button,.db button{width:100%;border:0;border-bottom:1px solid var(--rule);border-radius:0;font-weight:400;text-align:left;justify-content:start;gap:2px 10px;padding:6px 8px}
+.wire li button{flex-wrap:wrap}.wire li b{font-size:15px}.wire li span{font-size:14px}.none{color:var(--soft)}
+.ptree{max-height:600px;overflow-y:auto}
+summary{cursor:pointer;padding:8px 4px;font-size:15px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.fld{width:100%;min-height:30px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:10px;justify-content:start;text-align:left;border:0;border-radius:0;font-weight:400;padding:4px 4px 4px 20px}
+.lit,.fld.lit{background:var(--ink);color:var(--bg)}
+.phead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.wire pre{font-size:13.5px;padding:12px;cursor:default}.wire pre i{font-style:normal;color:var(--soft);margin-right:1ch}.wire pre span{padding:1px .5ch}
+.note{margin:10px 0 0;font-size:15.5px;min-height:4.8em}
+@container(min-width:620px){.wire{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}.pbytes{grid-column:1/-1}}
+@container(min-width:1040px){.wire{grid-template-columns:220px minmax(0,1fr) 482px}.pbytes{grid-column:auto}}
+.db{max-height:300px;overflow-y:auto;margin-top:6px}
+.db button{display:grid;grid-template-columns:1ch 5.2em minmax(0,1fr) 2em 4.2em;min-height:36px;font-size:14.5px}
+.cli.tall{max-height:340px;overflow:auto}.types{min-width:640px}.scroll{overflow-x:auto}
+
+/* Site */
+.next{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between;margin-top:48px;padding-top:20px;border-top:2px solid var(--ink);font-size:18px;font-weight:600}
+.next a{padding-block:8px}
+.toc{list-style:none;margin:0;padding:0}
+.toc a{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:4px 32px;padding:18px 20px;margin-bottom:8px;text-decoration:none;color:#fff;background:var(--field)}
+.toc a.data{background:var(--field2)}.toc a:hover b,.toc a:focus-visible b{text-decoration:underline;text-underline-offset:4px}.toc b{font-size:22px;line-height:1.2}
+@media(max-width:600px){.toc a{grid-template-columns:minmax(0,1fr)}}
+.scroll table{min-width:600px}
+
+/* Annotated configuration: the line on the left, what it does on the right. */
+.cfg{container-type:inline-size;padding-block:16px 12px}.cfg+.cfg{margin-top:28px}
+.cfg .panel>p{margin:12px 0 0;font-size:15.5px}.cfg h4{margin:20px 0 6px}.cfg .os{margin-top:0}
+.cfg.live .panel:not(.on),.cfg.live .os{display:none}.cfg:not(.live) fieldset,.cfg:not(.live) .copy{display:none}
+.lines{background:var(--wash);padding-block:8px}
+.cl{padding:5px 16px}.cl code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600}.cl span{display:block;font-size:15px;line-height:1.4;color:var(--soft)}
+.cl span:empty{display:none}
+code{font-family:"Atkinson Hyperlegible Mono",Menlo,Consolas,monospace;font-size:14px;line-height:1.5}
+@container(min-width:820px){.cl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:baseline}.cl:hover{background:var(--bg)}}
+.toc+h2{margin-top:36px}

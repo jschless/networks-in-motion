@@ -1,0 +1,15 @@
+title: Choose the DR
+intro: On a shared segment, make this router win the next election. Use priority 0 on routers that must never be DR.
+== ios
+interface GigabitEthernet0/1
+ ip ospf network broadcast ## The default on Ethernet, shown here to be explicit.
+ ip ospf priority 255 ## The highest value wins. The default is 1, and 0 means never.
+verify: show ip ospf neighbor ## The part after the slash is the neighbor’s role: DR, BDR or DROTHER.
+verify: clear ip ospf process ## Not a check. It restarts OSPF, which is how you force a new election. Expect an outage.
+== junos
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 priority 255 ## The default is 128, not 1, so an untouched Junos router beats an untouched IOS or EOS router.
+verify: show ospf interface ## Lists the DR and BDR for each segment.
+== eos
+interface Ethernet1
+   ip ospf priority 255 ## The highest value wins. The default is 1, and 0 means never.
+verify: show ip ospf neighbor ## The state column shows each neighbor’s role.

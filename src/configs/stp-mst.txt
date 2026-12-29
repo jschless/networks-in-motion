@@ -1,0 +1,34 @@
+title: Two trees for many VLANs with MST
+intro: The same region on every switch, as seen on S1. S1 is the root for instances 0 and 1. On S2, swap the priorities of instances 1 and 2.
+== ios
+spanning-tree mode mst ## Replaces the per-VLAN trees. Changing the mode restarts spanning tree, so plan an outage.
+spanning-tree mst configuration ## The next three lines identify the region. They must be the same on every switch.
+ name CAMPUS ## The region name. Upper and lower case matter.
+ revision 1 ## A number you choose. It doesn’t go up by itself.
+ instance 1 vlan 10 ## VLAN 10 follows instance 1.
+ instance 2 vlan 20 ## VLAN 20 follows instance 2. VLANs not listed stay in instance 0.
+spanning-tree mst 0-1 priority 4096 ## Root for instance 0, which is the tree the rest of the network sees, and for instance 1.
+spanning-tree mst 2 priority 8192 ## Second choice for instance 2.
+verify: show spanning-tree mst configuration ## Compare the name, revision and VLAN map with the neighbor’s.
+verify: show spanning-tree mst 1 ## Root, roles and states for one instance. A port marked Boundary leads out of the region.
+== junos
+set protocols mstp configuration-name CAMPUS ## The region name.
+set protocols mstp revision-level 1 ## A number you choose. It must match, like the name.
+set protocols mstp bridge-priority 4k ## Root for instance 0, the tree the rest of the network sees.
+set protocols mstp msti 1 vlan 10 ## VLAN 10 follows instance 1.
+set protocols mstp msti 1 bridge-priority 4k ## Root for instance 1.
+set protocols mstp msti 2 vlan 20 ## VLAN 20 follows instance 2.
+set protocols mstp msti 2 bridge-priority 8k ## Second choice for instance 2.
+verify: show spanning-tree mstp configuration ## Compare the name, revision and digest with the neighbor’s. The digest covers the VLAN map.
+verify: show spanning-tree interface ## Role and state of each port, by instance.
+== eos
+spanning-tree mode mstp ## The default on EOS.
+spanning-tree mst configuration ## The next lines identify the region. They take effect when you leave this mode.
+   name CAMPUS ## The region name.
+   revision 1 ## A number you choose. The default is 0.
+   instance 1 vlan 10 ## VLAN 10 follows instance 1.
+   instance 2 vlan 20 ## VLAN 20 follows instance 2. VLANs not listed stay in instance 0.
+spanning-tree mst 0-1 priority 4096 ## Root for instances 0 and 1.
+spanning-tree mst 2 priority 8192 ## Second choice for instance 2.
+verify: show spanning-tree mst configuration ## Compare the name, revision and VLAN map with the neighbor’s.
+verify: show spanning-tree mst configuration digest ## One value for the whole VLAN map, easier to compare than a list.

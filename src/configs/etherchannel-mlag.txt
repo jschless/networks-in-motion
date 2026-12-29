@@ -1,0 +1,68 @@
+title: One switch of an MLAG pair
+intro: The first switch of a pair, with ports 47 and 48 as the peer link and port 1 to the access switch. The second switch swaps the addresses. On the access switch, this is an ordinary LACP bundle.
+== ios none: IOS XE on Catalyst has no MLAG. The equivalent is StackWise Virtual, on models such as the Catalyst 9500. It joins two switches into one, with one configuration and one control plane, so a bundle to both is an ordinary EtherChannel. On Nexus switches, NX-OS has vPC, which figure [[fig:lag-mlag]] models. Its building blocks match the Arista ones: vpc domain and peer-keepalive for the pair, vpc peer-link on the port channel between them, and vpc 10 on the port channel to the access switch.
+== junos
+set chassis aggregated-devices ethernet device-count 2 ## ae0 is the peer link, ae1 goes to the access switch.
+set vlans USERS vlan-id 10 ## The VLAN that both peers serve.
+set vlans PEER vlan-id 4094 ## A VLAN for the two switches themselves.
+set vlans PEER l3-interface irb.4094 ## Gives that VLAN an address.
+set interfaces irb unit 4094 family inet address 10.255.254.1/30 ## The local end of the control session.
+set interfaces xe-0/0/47 ether-options 802.3ad ae0 ## Peer link, first member. Junos calls the peer link the ICL.
+set interfaces xe-0/0/48 ether-options 802.3ad ae0 ## Second member, so that one bad optic can’t split the pair.
+set interfaces ae0 aggregated-ether-options lacp active ## The peer link is a normal LACP bundle.
+set interfaces ae0 unit 0 family ethernet-switching interface-mode trunk ## It carries every VLAN the pair shares.
+set interfaces ae0 unit 0 family ethernet-switching vlan members USERS ## Traffic that has to cross to the other peer.
+set interfaces ae0 unit 0 family ethernet-switching vlan members PEER ## The control session.
+set protocols iccp local-ip-addr 10.255.254.1 ## ICCP is the protocol that syncs the pair. It runs over TCP.
+set protocols iccp peer 10.255.254.2 session-establishment-hold-time 50 ## How many seconds the session has to come up.
+set protocols iccp peer 10.255.254.2 redundancy-group-id-list 1 ## Which MC-LAG interfaces this peer shares.
+set protocols iccp peer 10.255.254.2 liveness-detection minimum-interval 1000 ## BFD on the session, every 1000 ms.
+set protocols iccp peer 10.255.254.2 backup-liveness-detection backup-peer-ip 192.168.0.12 ## The heartbeat, over the management network. It is off unless you set it.
+set switch-options service-id 1 ##! Must match on both peers.
+set interfaces xe-0/0/1 ether-options 802.3ad ae1 ## The cable to the access switch.
+set interfaces ae1 aggregated-ether-options lacp active ## Runs LACP with the access switch.
+set interfaces ae1 aggregated-ether-options lacp system-id 02:00:00:00:0e:0a ## The shared system ID. Junos makes you set it, the same on both peers.
+set interfaces ae1 aggregated-ether-options lacp admin-key 10 ## The shared key. Also the same on both peers.
+set interfaces ae1 aggregated-ether-options mc-ae mc-ae-id 10 ## Pairs this bundle with the same number on the other switch.
+set interfaces ae1 aggregated-ether-options mc-ae redundancy-group 1 ## Matches the list under iccp.
+set interfaces ae1 aggregated-ether-options mc-ae chassis-id 0 ## 0 here and 1 on the other switch.
+set interfaces ae1 aggregated-ether-options mc-ae mode active-active ## Both peers forward.
+set interfaces ae1 aggregated-ether-options mc-ae status-control active ## Decides who keeps the links after a failure. The other switch is standby.
+set interfaces ae1 unit 0 family ethernet-switching interface-mode access ## The access switch sends untagged frames.
+set interfaces ae1 unit 0 family ethernet-switching vlan members USERS ## The same VLANs on both peers.
+set multi-chassis multi-chassis-protection 10.255.254.2 interface ae0 ## Names ae0 as the peer link to that peer.
+note: MC-LAG statements differ between EX, QFX and MX and between releases. Check the guide for your platform before you use this.
+verify: show iccp ## The TCP connection should be established and the peer up.
+verify: show interfaces mc-ae ## Local and peer state should both be active and up.
+== eos
+no spanning-tree vlan-id 4094 ##! The peer VLAN crosses only the peer link, so it can’t loop, and spanning tree must never block it.
+vlan 10 ## The VLAN that both peers serve.
+vlan 4094
+   trunk group MLAGPEER ## Keeps this VLAN off every trunk that isn’t in the group.
+interface Port-Channel1000 ## The peer link, a normal LACP bundle.
+   switchport mode trunk ## It carries every VLAN the pair shares.
+   switchport trunk group MLAGPEER ## Lets VLAN 4094 cross here, and only here.
+interface Ethernet47
+   channel-group 1000 mode active ## Peer link, first member.
+interface Ethernet48
+   channel-group 1000 mode active ## Second member, so that one bad optic can’t split the pair.
+interface Vlan4094
+   ip address 10.255.254.1/30 ## The pair syncs MAC addresses and state over this address.
+   no autostate ## Keeps the interface up even when no port in the VLAN is up yet.
+interface Management1
+   ip address 192.168.0.11/24 ## A path to the peer that doesn’t use the peer link.
+mlag configuration ## Everything that makes the two switches a pair.
+   domain-id CAMPUS ## Must match on both peers.
+   local-interface Vlan4094 ## Where the local end of the session lives.
+   peer-address 10.255.254.2 ## The other switch, over the peer link.
+   peer-link Port-Channel1000 ## Which port channel joins the pair.
+   peer-address heartbeat 192.168.0.12 ## The heartbeat, over the management network.
+   dual-primary detection delay 10 action errdisable all-interfaces ##! If the peer link dies but the heartbeat doesn’t, the secondary shuts its ports. Without this line both stay up.
+interface Port-Channel10
+   switchport access vlan 10 ## Must match on both peers.
+   mlag 10 ## Pairs this bundle with mlag 10 on the other switch. The number must match there.
+interface Ethernet1
+   channel-group 10 mode active ## The cable to the access switch. The other peer has its own.
+note: The shared LACP system ID is chosen by the pair. Compare system-id in show mlag on both switches.
+verify: show mlag ## State active, negotiation connected, and the peer’s configuration consistent.
+verify: show mlag interfaces ## active-full means both peers’ ports are up. active-partial means only one is.

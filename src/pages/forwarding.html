@@ -1,0 +1,80 @@
+<!--{"plane": "data", "title": "How a packet crosses a network", "short": "How a packet crosses a network", "blurb": "One ping, every frame. What changes at each router, what doesn’t, and how a router picks a route.", "lead": "No device knows the whole path. Each one answers two questions: where to next, and what is that neighbor’s MAC address?", "leaves": "Timers aren’t to scale: a real ping goes out every second, whether or not the last one was answered. ARP entries don’t expire here. The routers in the first figure drop a packet that waits for ARP, as many Cisco routers do. RFC 1812 says a router shouldn’t, and others hold a packet or two. A router that answers ARP for a third party is shown keeping the sender’s MAC address, which RFC 826 leaves open. In the second figure R1’s connected subnets aren’t listed. Traceroute sends one probe for each TTL here, not three, and its ARP exchanges aren’t shown. IPv6 follows the same steps with neighbor discovery in place of ARP.", "scripts": ["forwarding", "forwarding-packets", "figs/forwarding-hop", "figs/forwarding-lpm", "figs/forwarding-ttl"]}-->
+<section id="fwd-journey" data-nav="Every hop"><h2>The packet goes to B, but each frame goes to the next hop</h2>
+<p>A pings B, two routers away. The figure shows every frame. It works like every figure in this book, so try three things here. Press <b>Step</b> to move one frame at a time. Click any device, A and B included, to see what it knows. Click a packet in the list to open its fields.</p><figure aria-labelledby="fwd-hop-t">
+  <div class="fighead" id="fwd-hop-set"><h3 id="fwd-hop-t">Follow one ping <small>Figure [[fig:fwd-hop]]. Watch the MAC addresses and the TTL change at each router. Then break something and look for the symptom.</small></h3>
+<fieldset><legend>ARP caches</legend><div class="seg-ctl">
+<label><input type="radio" name="fwd-hop-cache" id="fwd-hop-cache0" value="empty" checked><span>Empty</span></label>
+<label><input type="radio" name="fwd-hop-cache" id="fwd-hop-cache1" value="full"><span>Full</span></label>
+</div></fieldset><fieldset><legend>Fault</legend><div class="seg-ctl">
+<label><input type="radio" name="fwd-hop-fault" id="fwd-hop-fault0" value="none" checked><span>None</span></label>
+<label><input type="radio" name="fwd-hop-fault" id="fwd-hop-fault1" value="proxy"><span>A’s mask is /16, proxy ARP on</span></label>
+<label><input type="radio" name="fwd-hop-fault" id="fwd-hop-fault2" value="mask"><span>A’s mask is /16, proxy ARP off</span></label>
+<label><input type="radio" name="fwd-hop-fault" id="fwd-hop-fault3" value="gateway"><span>A’s gateway is wrong</span></label>
+<label><input type="radio" name="fwd-hop-fault" id="fwd-hop-fault4" value="return"><span>R2 has no route back</span></label>
+</div></fieldset></div>
+  <div class="body" id="fwd-hop"></div>
+  <figcaption>A is 10.0.1.10 and B is 10.0.2.10. R1 is .1 on A’s subnet and on the middle link, and R2 is .1 on B’s subnet and .2 on the middle link. Each router has a static route to the far subnet. R1 on Gi0/1 has MAC address 02:00:00:00:01:01, and so on.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>A sender first asks whether the destination is on its own subnet. It compares the two addresses over the length of its own mask. If they agree, it sends an ARP request for the destination itself. If not, it sends an ARP request for its gateway. Only the sender’s mask counts. Nothing on the wire carries it, so nobody else can notice that it is wrong.</p>
+<p>Each router then does the same work: remove the Ethernet header, lower the TTL, fix the header checksum, look up the destination, and build a new Ethernet header. The switches don’t change the frame at all.</p></div><div><p>A wrong mask has two faces. If it is too short, as in the figure, the host sends ARP requests for remote addresses. That works while the router runs proxy ARP and has a route to the target out of another interface, and it fails otherwise. IOS XE has proxy ARP on by default. Junos and EOS don’t, so a gateway migration can expose masks that were wrong for years.</p>
+<p>A missing return route looks the same from A as a missing forward route. Ping tests both directions at once. Capture at B or check each router’s table for <em>both</em> subnets. A ping from the router next to B can mislead you, because its source address may be one that the far side does know.</p></div></div>
+<div class="check"><h3>You capture the ping on the link between R1 and R2. Whose addresses are in the request?</h3><div>
+<button type="button" data-why="The hosts’ MAC addresses never leave their own subnets. R1 removed that frame.">A’s and B’s MAC addresses, A’s and B’s IP addresses</button>
+<button type="button" data-ok data-why="The frame is only for this link. The packet inside is still from A to B, with a TTL one lower.">R1’s and R2’s MAC addresses, A’s and B’s IP addresses</button>
+<button type="button" data-why="Routers don’t rewrite IP addresses when they forward. That would be NAT.">R1’s and R2’s MAC addresses, R1’s and R2’s IP addresses</button></div><output></output></div>
+</section>
+<section id="fwd-match" data-nav="Longest match"><h2>The longest match wins, whatever its source</h2>
+<p>A router’s table can hold several routes that cover one address. The router compares the destination with each prefix, bit by bit, and uses the longest one that matches completely.</p><figure aria-labelledby="fwd-lpm-t">
+  <div class="fighead" id="fwd-lpm-set"><h3 id="fwd-lpm-t">Which route does R1 use? <small>Figure [[fig:fwd-lpm]]. Teal bits agree with the destination. An inverted bit is the first that doesn’t. Dots are past the mask and aren’t compared.</small></h3>
+<fieldset><legend>Destination</legend><div class="seg-ctl">
+<label><input type="radio" name="fwd-lpm-dst" id="fwd-lpm-dst0" value="10.1.5.9"><span>10.1.5.9</span></label>
+<label><input type="radio" name="fwd-lpm-dst" id="fwd-lpm-dst1" value="10.1.5.77" checked><span>10.1.5.77</span></label>
+<label><input type="radio" name="fwd-lpm-dst" id="fwd-lpm-dst2" value="10.1.9.9"><span>10.1.9.9</span></label>
+<label><input type="radio" name="fwd-lpm-dst" id="fwd-lpm-dst3" value="10.7.7.7"><span>10.7.7.7</span></label>
+<label><input type="radio" name="fwd-lpm-dst" id="fwd-lpm-dst4" value="203.0.113.80"><span>203.0.113.80</span></label>
+</div></fieldset><fieldset><legend>10.1.5.0/24 is offered by</legend><div class="seg-ctl">
+<label><input type="radio" name="fwd-lpm-from" id="fwd-lpm-from0" value="both" checked><span>OSPF and iBGP</span></label>
+<label><input type="radio" name="fwd-lpm-from" id="fwd-lpm-from1" value="bgp"><span>iBGP only</span></label>
+<label><input type="radio" name="fwd-lpm-from" id="fwd-lpm-from2" value="none"><span>Nobody</span></label>
+</div></fieldset></div>
+  <div class="body" id="fwd-lpm"></div>
+  <figcaption>AD is administrative distance, how much the router trusts the source. Lower is better. The figure tests one prefix after another to show the rule. Real hardware gets the same answer in one or a few memory lookups. Null0 is a route to nowhere, often used to stop loops behind a summary.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Two separate decisions are easy to mix up. When routes arrive, the router picks one source <em>for each prefix</em>. Distance decides between protocols, and the metric decides within one. When a packet arrives, only prefix length counts. 10.1.5.0/24 and 10.1.0.0/16 are different prefixes, so their distances are never compared.</p></div><div><p>This is why one stray /32 can take a server offline while every other route looks right, and why a more specific route pulls traffic in from anywhere. When a path is wrong, ask the router about the <em>exact address</em>, not the subnet you expect. It will show you the prefix that won.</p></div></div>
+<div class="check"><h3>R1 learns 10.1.0.0/16 from OSPF (110). You add a static route (1) for 10.1.0.0/16 and iBGP (200) brings 10.1.4.0/22. Where does a packet to 10.1.5.77 go, if nothing more specific exists?</h3><div>
+<button type="button" data-why="Distance 1 beats 110, so the static route replaces OSPF’s /16. But the /22 is longer and also covers 10.1.5.77.">Along the static route</button>
+<button type="button" data-ok data-why="10.1.4.0/22 covers 10.1.4.0 to 10.1.7.255. It is the only /22 offered, so it is in the table, and 22 bits beat 16.">Along the iBGP route</button>
+<button type="button" data-why="The static route has the same prefix and a better distance, so the OSPF route isn’t even in the table.">Along the OSPF route</button></div><output></output></div>
+</section>
+<section id="fwd-tables" data-nav="RIB and FIB"><h2>Three tables: what was learned, what is used, what to write</h2>
+<div class="two"><div><p>The <b>RIB</b>, or routing table, holds the best route for each prefix, with its source, distance and metric. Routing protocols write to it. Packets don’t read it.</p>
+<p>The <b>FIB</b> is built from the RIB for speed. It holds only prefixes and where to send them. Cisco calls this CEF. On hardware platforms it lives in the forwarding chip, so a full or stale chip can forward differently from what the RIB says. If the two disagree, believe the FIB: it is what packets use.</p>
+<p>The <b>adjacency table</b> holds a finished Ethernet header for each next hop, taken from ARP. Forwarding a packet is then one lookup and one header to write.</p></div><div><p><b>Recursive lookup.</b> A route may name a next hop that isn’t on a connected subnet. BGP does this all the time. The router looks up that next hop as well, and repeats until it reaches a connected interface. If it never does, the route is unusable. The trap is a next hop that resolves through the default route or, worse, through the very route it belongs to.</p>
+<p><b>Why the first ping drops.</b> The FIB knows the connected subnet, but no header exists yet for this neighbor. CEF calls that a glean adjacency. The packet goes to the CPU, which sends an ARP request, and many Cisco routers drop the packet meanwhile. You see <code>.!!!!</code> on the first ping and <code>!!!!!</code> on the next. One lost packet at the start is normal. Loss that repeats isn’t.</p></div></div>
+<div class="check"><h3>show ip route has the right route to B, but pings from A fail at this router. show ip arp says Incomplete for the next hop. What is the problem?</h3><div>
+<button type="button" data-why="The route is there and correct. The router knows where to send the packet but not which MAC address to write.">The route needs a better distance</button>
+<button type="button" data-ok data-why="ARP requests go out and nobody answers. Check the VLAN, the cable, the neighbor’s address and its mask.">The next hop isn’t answering on that link</button>
+<button type="button" data-why="Clearing the cache repeats the same question, and the same silence follows.">The ARP cache is stale and needs clearing</button></div><output></output></div>
+</section>
+<section id="fwd-expire" data-nav="TTL"><h2>TTL stops a loop, and traceroute borrows it</h2>
+<p>Every router lowers the TTL by one. The router that gets to zero drops the packet and tells the sender. Traceroute sends packets that are meant to die: first with a TTL of 1, then 2, then 3. Each error gives away one more router.</p><figure aria-labelledby="fwd-ttl-t">
+  <div class="fighead" id="fwd-ttl-set"><h3 id="fwd-ttl-t">Trace the path from A to B <small>Figure [[fig:fwd-ttl]]. Open a time exceeded message: it quotes the packet that died.</small></h3>
+<fieldset><legend>Path</legend><div class="seg-ctl">
+<label><input type="radio" name="fwd-ttl-path" id="fwd-ttl-path0" value="ok" checked><span>Healthy</span></label>
+<label><input type="radio" name="fwd-ttl-path" id="fwd-ttl-path1" value="hide"><span>R2 sends no time exceeded</span></label>
+<label><input type="radio" name="fwd-ttl-path" id="fwd-ttl-path2" value="loop"><span>R2 lost B’s subnet</span></label>
+</div></fieldset></div>
+  <div class="body" id="fwd-ttl"></div>
+  <figcaption>The same network with full ARP caches. The switches are left out because they don’t touch the TTL. R2 has a default route to R1 here. When its interface to B goes down, that default sends B’s traffic back to R1, which returns it.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Traceroute shows the way <em>out</em>. Each answer finds its own way back, and that path may be different. A delay that appears at one hop and is gone at the next is only a router that is slow to write ICMP errors. A delay that starts at one hop and stays in every later hop is worth a look.</p></div><div><p>Most routers answer from the interface where the probe came in. RFC 1812 asks for the interface where the answer goes out, and some follow it, Linux among them. Linux and IOS send UDP probes. Windows sends ICMP echo. A firewall may pass one and block the other, so two tools can disagree about the same path.</p></div></div>
+<div class="check"><h3>Traceroute shows stars at hop 4, then normal answers from hops 5, 6 and the destination. What do you do about hop 4?</h3><div>
+<button type="button" data-why="If hop 4 dropped traffic, hops 5 and 6 couldn’t answer.">Reroute around it, because it drops packets</button>
+<button type="button" data-ok data-why="It forwards packets and doesn’t report the ones that expire. A filter or a rate limit on ICMP is the usual reason.">Nothing. It forwards well</button>
+<button type="button" data-why="A loop shows the same addresses again and never reaches the destination.">Look for a routing loop</button></div><output></output></div>
+</section>
+<section id="fwd-mtu" data-nav="MTU"><h2>A packet that is too big</h2>
+<div class="two"><div><p>The MTU is the largest IP packet a link carries, 1500 bytes on ordinary Ethernet. When a packet is bigger than the next link allows, an IPv4 router may split it, unless the don’t-fragment (DF) bit is set. If it is, the router drops the packet and returns ICMP type 3, code 4, with the MTU that would fit. The sender then uses smaller packets. This is path MTU discovery, and TCP depends on it.</p></div><div><p>If a firewall blocks that ICMP message, the sender never finds out. Pings work, a TCP connection opens, and then the first large transfer hangs. Suspect this after adding a tunnel, because its header takes room from the packet. Test with DF set: <code>ping 10.0.2.10 size 1500 df-bit</code> on IOS, where the size includes the headers, or <code>ping -M do -s 1472 10.0.2.10</code> on Linux, where 28 bytes are added.</p></div></div>
+</section>
+<section id="fwd-config" data-nav="Configure"><h2>Configure it</h2>[[config:forwarding-static]]</section>
+<section id="fwd-labs" data-nav="Labs"><h2>Now do it yourself</h2><ul class="labs"><li>[[nl:packet-analysis-basics]]: capture ARP, the first hop and a routed ping.</li><li>[[nl:mtu-pmtud-troubleshooting]]: find a path where small packets pass and large ones vanish.</li><li>[[rf:lab01_frame_and_headers]]: check Ethernet and IPv4 headers in code.</li><li>[[rf:lab06_arp_and_adjacency]]: write an ARP cache that holds packets while it waits.</li><li>[[rf:lab07_ipv4_subnet_and_rib]]: write longest prefix match.</li><li>[[rf:lab08_fib_forwarding_pipeline]]: lower the TTL and forward.</li><li>[[rf:lab09_icmp_and_control_responses]]: send echo replies, unreachables and time exceeded.</li><li>[[rf:lab10_ipv4_control_plane_diagnostics]]: explain why a packet was dropped.</li></ul></section>

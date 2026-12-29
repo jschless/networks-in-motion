@@ -1,0 +1,15 @@
+title: Make area 2 an NSSA
+intro: This is R4, the ABR. R5 needs only the plain NSSA line. If one router lacks it, its Hellos are dropped.
+== ios
+router ospf 1
+ area 2 nssa default-information-originate ## Blocks type 4 and 5, allows type 7, and gives the area a default route.
+verify: show ip ospf ## Under area 2, look for “It is a NSSA area”.
+note: Add no-summary on the ABR to block type 3 as well. It then sends the default as a type 3 by itself.
+== junos
+set protocols ospf area 0.0.0.2 nssa default-lsa default-metric 10 ## Blocks type 4 and 5, and gives the area a default route with cost 10.
+verify: show ospf overview ## Under area 0.0.0.2, the stub type should read NSSA.
+note: Junos never sends a default into a stub area or an NSSA on its own. Without default-metric, the area has no way to reach the routes you blocked.
+== eos
+router ospf 1
+   area 0.0.0.2 nssa default-information-originate ## Blocks type 4 and 5, allows type 7, and gives the area a default route.
+verify: show ip ospf ## Area 0.0.0.2 should be listed as an NSSA.
