@@ -40,5 +40,9 @@ test('every packet passes Wireshark', { skip: T.missing }, () => {
   const all = [...CASES.flatMap(c => frames(F.trip(c)).map(P.frame)), ...['ok', 'hide', 'loop'].flatMap(k => F.trace(k).filter(e => e.kind).map(P.traced))];
   T.wellFormed(all); /* Proxy ARP gives B's address with R1's MAC address, and Wireshark is right to point that out. */
   const text = T.judge(all, { allow: ['Duplicate IP address configured (10.0.2.10)'] }).toLowerCase(); console.log(all.length, 'packets');
-  for (const s of ['Time to Live: 62', 'Who has 10.0.1.254?', 'Type: 3 (Destination unreachable)', 'Code: 0 (Network unreachable)', 'Code: 3 (Port unreachable)', 'Type: 11 (Time-to-live exceeded)', 'Destination Port: 33434', 'Class Selector 6']) assert.ok(text.includes(s.toLowerCase()) || s.startsWith('Who') && /10\.0\.1\.254/.test(text), s);
+  for (const s of ['Time to Live: 62', 'Who has 10.0.1.254?', 'Type: 3 (Destination unreachable)', 'Code: 0 (Network unreachable)', 'Code: 3 (Port unreachable)', 'Type: 11 (Time-to-live exceeded)', 'Destination Port: 33434', 'Class Selector 6']) {
+    /* Wireshark versions differ: 'Type: 3 (Name)' or 'Type: Name (3)'. */
+    const t = s.toLowerCase(), other = t.replace(/: (\d+) \((.+)\)$/, ': $2 ($1)');
+    assert.ok(text.includes(t) || text.includes(other) || s.startsWith('Who') && /10\.0\.1\.254/.test(text), `${s}. Wireshark says: ${[...new Set(text.match(/^ *(type|code): .*$/gm))].join('; ')}`);
+  }
 });
