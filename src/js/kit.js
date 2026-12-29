@@ -254,7 +254,7 @@
       if (had) this.ul.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
       if (id === this.id) return;
       this.id = id; this.packet = key === undefined ? null : make();
-      if (!this.packet) { this.tree.innerHTML = ''; this.pre.textContent = ''; this.note.textContent = ''; return; }
+      if (!this.packet) { this.tree.innerHTML = ''; this.pre.textContent = ''; setHTML(this.note, ''); return; }
       let n = 0;
       this.fields = this.packet.layers.flatMap(l => l.fields);
       this.tree.innerHTML = this.packet.layers.map(l => `<details data-n="${esc(l.name)}" ${this.flips[l.name] ?? l.open ? 'open' : ''}><summary><b>${esc(l.name)}</b> ${esc(l.sum)}</summary>${l.fields.map(f => `<button type="button" class="fld" data-f="${n++}"><span>${esc(f.n)}</span><span>${esc(f.v)}</span></button>`).join('')}</details>`).join('');

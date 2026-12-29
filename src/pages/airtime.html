@@ -1,0 +1,22 @@
+<!--{"plane": "data", "title": "Sharing the air: airtime and data rates", "short": "Sharing the air", "blurb": "Why only one radio can talk at a time, and how one slow client slows everybody.", "lead": "A switch gives every port its own wire. Wireless gives everybody the same air. Speed is mostly a question of who has to be quiet while somebody else talks.", "leaves": "This is a sample page with one figure, to settle how wireless looks. The rest of the chapter isn’t written yet.", "scripts": ["radio", "radio-packets", "airtime", "floor", "figs/airtime-floor"]}-->
+<section id="airtime-turns" data-nav="Taking turns"><h2>Everyone who hears you has to wait</h2>
+<p>A radio can’t send and listen at the same time, so nobody can detect a collision while it happens. Every device listens first, and sends only when the air is free. The figure shows who has to be quiet, and for how long.</p><figure aria-labelledby="airtime-floor-t">
+  <div class="fighead" id="airtime-floor-set"><h3 id="airtime-floor-t">Share the air <small>Figure [[fig:airtime-floor]]. Drag any client or AP across the floor. The filled area is where the sender is heard. Pause to open a frame.</small></h3>
+<fieldset><legend>Client B is</legend><div class="seg-ctl">
+<label><input type="radio" name="airtime-floor-b" id="airtime-floor-b0" value="near"><span>Near AP1</span></label>
+<label><input type="radio" name="airtime-floor-b" id="airtime-floor-b1" value="stairs" checked><span>In the stairwell</span></label>
+<label><input type="radio" name="airtime-floor-b" id="airtime-floor-b2" value="behind"><span>Behind it</span></label>
+</div></fieldset><fieldset><legend>AP2’s channel (AP1 uses 36)</legend><div class="seg-ctl">
+<label><input type="radio" name="airtime-floor-ch" id="airtime-floor-ch0" value="36" checked><span>36</span></label>
+<label><input type="radio" name="airtime-floor-ch" id="airtime-floor-ch1" value="40"><span>40</span></label>
+<label><input type="radio" name="airtime-floor-ch" id="airtime-floor-ch2" value="44"><span>44</span></label>
+</div></fieldset><fieldset><legend>Channel width</legend><div class="seg-ctl">
+<label><input type="radio" name="airtime-floor-width" id="airtime-floor-width0" value="20" checked><span>20 MHz</span></label>
+<label><input type="radio" name="airtime-floor-width" id="airtime-floor-width1" value="40"><span>40 MHz</span></label>
+</div></fieldset><fieldset><legend>AP power</legend><div class="seg-ctl">
+<label><input type="radio" name="airtime-floor-power" id="airtime-floor-power0" value="high" checked><span>17 dBm</span></label>
+<label><input type="radio" name="airtime-floor-power" id="airtime-floor-power1" value="low"><span>8 dBm</span></label>
+</div></fieldset></div>
+  <div class="body" id="airtime-floor"></div>
+  <figcaption>The floor is 80 by 44 meters. The outline around each AP is −67 dBm, a common target for voice. The filled area reaches to −82 dBm, where a radio still has to hold back. Thin walls cost 3 dB, and the concrete stairwell costs 10 dB per wall. Everyone downloads without a pause, and clients never roam. Each frame carries one 1,500-byte packet at 802.11ac rates with one stream. A real AP packs many packets into one frame, which raises all the speeds, and many APs share time instead of frames. The table shows averages over one second. Magenta marks on the timeline are acknowledgments. The output imitates a Cisco controller, with columns left out.</figcaption>
+</figure></section>

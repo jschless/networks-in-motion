@@ -148,3 +148,17 @@ summary{cursor:pointer;padding:8px 4px;font-size:15px;border-bottom:1px solid va
 code{font-family:"Atkinson Hyperlegible Mono",Menlo,Consolas,monospace;font-size:14px;line-height:1.5}
 @container(min-width:820px){.cl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:baseline}.cl:hover{background:var(--bg)}}
 .toc+h2{margin-top:36px}
+
+/* Wireless: a floor plan with coverage, and the strip of channels under it. */
+.floor,.band5{display:block;width:100%}.floor{touch-action:pan-y}
+.walls rect,.walls line{fill:none;stroke:var(--soft);stroke-width:2}.walls .thick{stroke:var(--ink);stroke-width:7;stroke-linecap:square}
+.edge path{fill:none;stroke:var(--ink);stroke-width:2.25}
+.heard .data{fill:var(--data-wash)}.heard .ack{fill:var(--ctl-wash)}.heard path{opacity:.8}
+.beam line{stroke-width:3}.beam line.data{stroke:var(--data)}.beam line.ack{stroke:var(--ctl)}
+.beam circle{stroke:var(--bg);stroke-width:1.5}.beam circle.data{fill:var(--data)}.beam circle.ack{fill:var(--ctl)}
+.things g{cursor:grab;touch-action:none;outline:0}.things g:active{cursor:grabbing}.things text{text-anchor:middle;font-weight:700}
+.things .under{font-weight:600;font-size:13.5px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.grip{fill:transparent}.things g:hover .grip,.things g:focus-visible .grip{stroke:var(--ink);stroke-width:3}
+.band5 .ch{text-anchor:middle;font-size:13px;fill:var(--soft)}
+.use{fill:var(--bg);stroke:var(--ink);stroke-width:2}.use.data{fill:var(--data)}.use.ack{fill:var(--ctl)}
+.seg.hush{fill:none}.segt.hush{fill:var(--soft)}

@@ -33,6 +33,12 @@
   ]
  },
  {
+  "part": "Wireless",
+  "chapters": [
+   "airtime"
+  ]
+ },
+ {
   "part": "Enterprise routing",
   "chapters": [
    "ospf-neighbors",

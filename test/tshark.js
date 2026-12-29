@@ -13,11 +13,12 @@ function wellFormed(all) {
   }
 }
 /* allow: warnings to accept. prefs: extra Wireshark preferences, such as 'vrrp.v3_checksum_as_in_v2:TRUE'.
+   link: the pcap link type, 1 for Ethernet and 127 for 802.11 with radiotap. A packet with .wire was longer than the bytes it kept.
    Returns the -V text, so a test can also assert that Wireshark read the values the page shows. */
-function judge(all, { allow = [], prefs = [] } = {}) {
+function judge(all, { allow = [], prefs = [], link = 1 } = {}) {
   const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
-  const parts = [Buffer.from('d4c3b2a1020004000000000000000000ffff000001000000', 'hex')];
-  all.forEach((p, i) => parts.push(u32(i), u32(0), u32(p.bytes.length), u32(p.bytes.length), Buffer.from(p.bytes)));
+  const parts = [Buffer.from('d4c3b2a1020004000000000000000000ffff0000', 'hex'), u32(link)];
+  all.forEach((p, i) => parts.push(u32(i), u32(0), u32(p.bytes.length), u32(p.wire || p.bytes.length), Buffer.from(p.bytes)));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wire-')), file = path.join(dir, 'all.pcap');
   fs.writeFileSync(file, Buffer.concat(parts));
   const run = (...a) => execFileSync('tshark', ['-r', file, '-o', 'ip.check_checksum:TRUE', '-o', 'tcp.check_checksum:TRUE', '-o', 'udp.check_checksum:TRUE', ...prefs.flatMap(p => ['-o', p]), ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1e9 });
