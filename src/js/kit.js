@@ -163,7 +163,8 @@
     }
   }
 
-  /* Transport and lanes. A model is {duration, stops:[t], lanes:[{label,segs:[{a,b,kind,text}],ticks:[t]}], axis:[{t,text}], draw(t, playing)} */
+  /* Transport and lanes. A model is {duration, stops:[t], lanes:[{label,segs:[{a,b,kind,text}],ticks:[t]}], axis:[{t,text}], draw(t, playing)}.
+     Optional pace(t) slows playback where a short moment needs longer to read. The lanes stay to scale. */
   class Player {
     constructor(host, name) {
       this.host = host; this.t = 0; this.speed = 1; this.on = false;
@@ -176,7 +177,7 @@
       this.bPlay.onclick = () => (this.on ? this.pause() : this.play());
       this.bBack.onclick = () => { this.pause(); this.seek([...this.m.stops].reverse().find(s => s < this.t - 0.02) ?? 0); };
       this.bNext.onclick = () => { const s = this.m.stops.find(x => x > this.t + 0.02) ?? this.m.duration; calm.matches ? (this.pause(), this.seek(s)) : this.play(s); };
-      this.bSpeed.onclick = () => { this.speed = { 1: 2, 2: 0.5, 0.5: 1 }[this.speed]; this.bSpeed.textContent = (this.speed === 0.5 ? '½' : this.speed) + '×'; };
+      this.bSpeed.onclick = () => { this.speed = { 1: 0.5, 0.5: 0.25, 0.25: 2, 2: 1 }[this.speed]; this.bSpeed.textContent = ({ 0.5: '½', 0.25: '¼' }[this.speed] || this.speed) + '×'; };
       this.range.oninput = () => { this.pause(); this.seek(+this.range.value); };
       onSize(host.querySelector('.lanes'), w => { this.w = w; if (this.m) this.lanes(); });
     }
@@ -189,7 +190,7 @@
       cancelAnimationFrame(this.raf);
       const tick = now => {
         if (!this.on) return;
-        this.t = Math.min(this.until, this.t + (Math.max(0, Math.min(100, now - last)) / 1000) * this.speed); last = now;
+        this.t = Math.min(this.until, this.t + (Math.max(0, Math.min(100, now - last)) / 1000) * this.speed * (this.m.pace ? this.m.pace(this.t) : 1)); last = now;
         if (this.t >= this.until) this.pause();
         this.show();
         if (this.on) this.raf = requestAnimationFrame(tick);

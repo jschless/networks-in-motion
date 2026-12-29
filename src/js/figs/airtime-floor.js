@@ -2,7 +2,7 @@
 {
   const M = Airtime, R = Radio, P = RadioPackets, fig = Kit.mount('airtime-floor');
   if (fig) {
-    const { $, player } = fig, US = 500, s = { power: 'high', ch: 36, width: 20, b: 'stairs' }; let places = {}, m, band;
+    const { $, player } = fig, US = 90, s = { power: 'high', ch: 36, width: 20, b: 'stairs' }; let places = {}, m, band;
     const floor = new Floor($('stage'), { size: M.FLOOR, walls: M.WALLS, onMove: (id, x, y) => { places[id] = { x, y }; if (id === 'B') for (const r of document.getElementsByName('airtime-floor-b')) r.checked = false; load(); } });
     band = new Band($('stage'), [36, 40, 44, 48]);
     const MAC = { AP1: '02:00:00:00:a1:36', AP2: '02:00:00:00:a2:36', A: '02:00:00:00:0a:0a', B: '02:00:00:00:0b:0b', C: '02:00:00:00:0c:0c' };
@@ -31,7 +31,7 @@
         fig.cli(Kit.cli('WLC', 'show ap dot11 5ghz load-info', [{ text: 'AP Name   Channel Utilization (%)   Clients' }, ...['AP1', 'AP2'].map(id => ({ text: `${id.padEnd(10)}${String(busy(id)).padEnd(26)}${Object.values(m.link).filter(l => l.ap === id && l.rate).length}` }))]));
       };
       const slow = m.log.find(x => x.kind === 'data' && x.to === 'B') || m.log[0];
-      player.load({ duration: T, stops, lanes, axis: [0, 2, 4, 6, 8].map(n => ({ t: (n * 1000) / US, text: `${n} ms` })), draw }, at === 'start' ? 0 : at === 'mid' ? (slow ? (slow.a + slow.b) / 2 / US : 0) : Math.min(player.t, T));
+      player.load({ duration: T, stops, lanes, axis: [0, 1, 2, 3, 4, 5].map(n => ({ t: (n * 1000) / US, text: `${n} ms` })), draw, pace: p => M.pace(m, p * US + 0.01, US) }, at === 'start' ? 0 : at === 'mid' ? (slow ? (slow.a + slow.b) / 2 / US : 0) : Math.min(player.t, T));
     };
     fig.set((k, v) => { s[k] = k === 'ch' || k === 'width' ? +v : v; if (k === 'b') delete places.B; load('start'); player.play(); });
     load('mid');

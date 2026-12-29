@@ -29,6 +29,9 @@ test('what the figure teaches', () => {
   assert.equal(get('high', 36, 20, 'behind').link.B.rate, null);
 });
 test('narration always has something to say, with no gaps in the numbers', () => { for (const { m } of all) for (let t = 0; t <= m.T; t += 7) { const s = A.say(m, t); assert.ok(s.length > 20 && !/undefined|NaN|null/.test(s), s); } });
+test('playback leaves time to read', () => {
+  for (const { m } of all) { let t = 0, s = 0; while (t < m.T && s < 200) { const k = A.pace(m, t, 90); assert.ok(k > 0 && k <= 1); t += 90 * k * 0.02; s += 0.02; } assert.ok(s > 50 && s < 130, `${s} seconds`); }
+});
 test('Wireshark reads every frame', { skip: T.missing }, () => {
   const o = { ch: 36, signal: -63, bssid: '02:00:00:00:a1:36', client: '02:00:00:00:0b:0b', source: '02:00:00:00:00:01', seq: 100 }, list = [];
   for (const w of [20, 40]) R.RATE[w].forEach((mbps, mcs) => { const rate = { mbps, mcs, width: w }; list.push(P.data({ ...o, rate, retry: mcs % 2 }), P.ack({ ...o, rate, to: o.bssid })); });
