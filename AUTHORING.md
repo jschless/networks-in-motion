@@ -38,6 +38,8 @@ Figure skeleton: `<figure aria-labelledby="X-t">`, then `.fighead` with `id="X-s
 
 A figure opens on an interesting moment, never on an empty stage.
 
+A slip hides the link label it passes. Data is teal or yellow, never magenta: don't use `ticks` for data. If a figure needs a second diagram for another mode, keep both in the stage and hide one.
+
 ## Packets
 `Wire` in `src/js/wire.js` has finished encoders (`arp`, `ping`, `bpdu`, OSPF) and the parts to build others:
 
@@ -51,6 +53,8 @@ A figure opens on an interesting moment, never on an empty stage.
 
 Tests: `const T = require('./tshark.js')`. Collect every packet any figure can show, then `T.wellFormed(all)` and `const text = T.judge(all)`. Also check in `text` that Wireshark reads the values you meant.
 
+Check values and field names, not Wireshark's wording, which changes between versions: compare in lower case and prefer numbers. `T.judge(all, { allow: [warning], prefs: [preference] })` accepts a warning or sets a preference, each with a comment that says why.
+
 Addresses: use 10.0.0.0/8 inside, 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24 outside, 2001:db8::/32 for IPv6, and MACs that start 02:00:00.
 
 ## Writing
@@ -61,7 +65,7 @@ Addresses: use 10.0.0.0/8 inside, 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/
 - Never claim that something was tested on a device.
 
 ## Configs
-Find syntax you aren't sure about in the cEOS labs, or with WebSearch in vendor documentation. `## note` explains a line, `##! note` marks one that Batfish can't parse and that you confirmed in documentation. Never use `##!` to silence a line you haven't confirmed. `== junos none: text` is for a platform without the feature.
+Find syntax you aren't sure about in the cEOS labs, or with WebSearch in vendor documentation. `## note` explains a line, `##! note` marks one that Batfish can't parse and that you confirmed in documentation. Never use `##!` to silence a line you haven't confirmed. If you can't confirm it, leave the line out. `== junos none: text` is for a platform without the feature.
 
 ## Check your work
     node --test test/NAME*.test.js

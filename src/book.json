@@ -11,6 +11,17 @@
   ]
  },
  {
+  "part": "Everyday services",
+  "chapters": [
+   "static",
+   "dhcp",
+   "ipv6",
+   "acls",
+   "nat",
+   "monitoring"
+  ]
+ },
+ {
   "part": "Enterprise routing",
   "chapters": [
    "ospf-neighbors",
