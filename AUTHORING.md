@@ -53,7 +53,11 @@ A slip hides the link label it passes. Data is teal or yellow, never magenta: do
 
 Tests: `const T = require('./tshark.js')`. Collect every packet any figure can show, then `T.wellFormed(all)` and `const text = T.judge(all)`. Also check in `text` that Wireshark reads the values you meant.
 
+Use `const has = T.has(text)` and then `has(/pattern/)`. It reports every miss at once and accepts both word orders, "Type: 3 (Name)" and "Type: Name (3)".
+
 Check values and field names, not Wireshark's wording, which changes between versions: compare in lower case and prefer numbers. `T.judge(all, { allow: [warning], prefs: [preference] })` accepts a warning or sets a preference, each with a comment that says why.
+
+`Auth` in `src/js/auth.js` has MD5, HMAC-MD5, RADIUS (`Auth.radius`), EAP and EAPOL (`Auth.eapol`). `test/auth.test.js` shows how to call them. List `auth` first in your page's `scripts` if you use it.
 
 Addresses: use 10.0.0.0/8 inside, 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24 outside, 2001:db8::/32 for IPv6, and MACs that start 02:00:00.
 

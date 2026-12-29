@@ -22,6 +22,17 @@
   ]
  },
  {
+  "part": "Access and identity",
+  "chapters": [
+   "aaa",
+   "dot1x",
+   "ise",
+   "l2sec",
+   "devsec",
+   "firewall"
+  ]
+ },
+ {
   "part": "Enterprise routing",
   "chapters": [
    "ospf-neighbors",
