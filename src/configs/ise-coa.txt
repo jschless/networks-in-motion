@@ -1,0 +1,36 @@
+title: Accept a change of authorization
+intro: S1 from figure [[fig:ise-coa]]. The policy server is 10.0.99.10 and S1 is 10.0.99.2. The 802.1X and MAB setup of the ports already exists.
+== ios
+aaa new-model ## Turns AAA on. The commands below need it.
+radius server NAC ## The server for ordinary requests.
+ address ipv4 10.0.99.10 auth-port 1812 acct-port 1813 ## Both ports are written out, because old defaults were 1645 and 1646.
+ key Example-login-key ## The secret for logins and accounting.
+ip radius source-interface Vlan99 ## Requests come from 10.0.99.2. The server looks the switch up by this address, and sends its changes there too.
+aaa server radius dynamic-author ## Opens the listener. Without this block, the switch accepts no changes at all.
+ client 10.0.99.10 server-key Example-coa-key ## Who may send changes, with its own secret. List every server that can own a session. Messages from anybody else are ignored.
+ port 1700 ## The default, written out here. ISE sends to 1700 for Cisco devices. Use 3799 if your server follows the RFC.
+note: The key stands in two places on IOS. If only the second one is wrong, logins work for months and nobody notices until a profile changes. Many people use one key for both.
+note: Any list or control plane policy that filters traffic to the switch must allow UDP 1700, or 3799, from the server.
+verify: show aaa servers ## Shows whether the server is up, with counters for requests and timeouts.
+verify: show access-session interface GigabitEthernet1/0/1 details ## Compare the VLAN, the ACL and the session ID before and after a change.
+verify: debug aaa coa ## Shows each change as it arrives and whether the switch accepts it. Turn it off with undebug all.
+== junos
+set access radius-server 10.0.99.10 secret Example-login-key ## One secret for everything on this server. The configuration stores it in scrambled form.
+set access radius-server 10.0.99.10 source-address 10.0.99.2 ## The address that the server knows.
+set access radius-server 10.0.99.10 dynamic-request-port 3799 ## The port for changes. This is also the port in the RFC, so tell the server to send there and not to 1700.
+set access profile NAC authentication-order radius ## Ask RADIUS only.
+set access profile NAC radius authentication-server 10.0.99.10 ## Which server answers logins.
+set protocols dot1x authenticator authentication-profile-name NAC ##! Ties the profile to 802.1X and MAC RADIUS on all ports.
+note: Junos finds the session by the attributes in the message, as IOS does. For a port bounce it has its own vendor attribute, so choose a Juniper device profile on the server.
+note: If a firewall filter protects lo0, add a term for UDP 3799 from the server.
+verify: show dot1x interface detail ## The state, VLAN and filter of each device on each port.
+verify: show network-access aaa statistics radius ## Requests, timeouts and answers for each server.
+== eos
+radius-server host 10.0.99.10 key 0 Example-login-key ##! The server and its secret. The 0 says that the secret is typed in clear text here. EOS stores it scrambled.
+aaa authentication dot1x default group radius ## Logins on ports go to RADIUS.
+radius-server dynamic-authorization port 3799 ##! The port for changes. Set the same one on the server.
+dot1x system-auth-control ##! Turns 802.1X on for the whole switch.
+dot1x dynamic-authorization ##! Accepts changes for 802.1X sessions. Without it, the port alone does nothing.
+note: The last line and the port come from an integration guide of a NAC maker. How a port bounce is asked for differs between makers, so test it with your server and release.
+verify: show dot1x hosts ## Each device with its state and VLAN.
+verify: show radius ## The configured servers and their counters.

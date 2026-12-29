@@ -1,0 +1,53 @@
+title: Three checks on one access switch
+intro: S1 from figure [[fig:l2sec-edge]]. Hosts sit on ports 1 and 3, and port 24 leads to the gateway and the DHCP server. Port 3 has the printer with a static address. The lines are in the order in which you’d deploy them, so leave days between the groups, not seconds.
+== ios
+ip dhcp snooping vlan 10 ## The VLANs to watch. Nothing happens until the global command further down.
+no ip dhcp snooping information option ## Snooping adds option 82 by default, with the relay address still zero. Many servers and relays drop that. Leave it on only if yours accepts it.
+ip dhcp snooping database flash:dhcp-snooping.db ## Writes the table to a file, 300 seconds after a change unless you set write-delay. Without this line, a restart empties it.
+interface GigabitEthernet0/24
+ ip dhcp snooping trust ## The way to the DHCP server. Every other port is untrusted by default.
+ ip arp inspection trust ## A separate trust, for ARP. The gateway has no lease, so its replies would fail the check.
+interface GigabitEthernet0/1
+ ip dhcp snooping limit rate 15 ## DHCP messages per second. There is no limit by default. Going over it err-disables the port.
+ip dhcp snooping ## Turns snooping on. Now wait until the table has every DHCP client, which can take a full lease.
+arp access-list STATIC-HOSTS ## Hosts with static addresses never appear in the table, so list them for ARP inspection.
+ permit ip host 10.0.10.50 mac host 0200.0000.0050 ## The printer’s IP address and MAC address.
+ip arp inspection filter STATIC-HOSTS vlan 10 ## Asks this list first and then the table. The word static at the end would stop it from asking the table.
+ip arp inspection vlan 10 ## Turns on ARP inspection. Untrusted ports also get a limit of 15 ARP packets per second.
+ip arp inspection validate src-mac dst-mac ip ## Also compares the ARP body with the Ethernet header. Enter all the words on one line, because a second command replaces the first.
+ip source binding 0200.0000.0050 vlan 10 10.0.10.50 interface GigabitEthernet0/3 ## The same printer, for IP source guard. This entry names the port as well.
+interface GigabitEthernet0/1
+ ip verify source ## IP source guard. Only the bound address may send from here. DHCP still works. Add mac-check to compare the MAC address too.
+interface GigabitEthernet0/3
+ ip verify source ## Works for the printer because of the static binding.
+note: To bring back ports that a rate limit has shut, use errdisable recovery cause dhcp-rate-limit and errdisable recovery cause arp-inspection.
+verify: show ip dhcp snooping ## Snooping enabled, operational on VLAN 10, and the right port trusted. Check this before you go on.
+verify: show ip dhcp snooping binding ## One line for each DHCP client. Compare it with the MAC table before you turn on ARP inspection. Whoever is missing here will be cut off.
+verify: show ip arp inspection statistics vlan 10 ## DHCP Drops means that the table had no match. A number that climbs without an attack points to a static host.
+verify: show ip verify source ## The allowed address for each port. A port that says deny-all has no binding.
+== junos
+set vlans USERS vlan-id 10 ## Junos refers to the VLAN by this name.
+set vlans USERS forwarding-options dhcp-security group STATIC-HOSTS interface ge-0/0/3.0 static-ip 10.0.10.50 mac 02:00:00:00:00:50 ## The printer. One entry serves both ARP inspection and IP source guard. This line also turns on snooping for the VLAN.
+set system processes dhcp-service dhcp-snooping-file /var/tmp/dhcp-snooping.db write-interval 300 ## Keeps the table through a restart. By default it is lost. The interval is in seconds, from 60 up.
+set vlans USERS forwarding-options dhcp-security arp-inspection ## Checks ARP on the untrusted ports of this VLAN. Add it after the table has filled.
+set vlans USERS forwarding-options dhcp-security ip-source-guard ## Checks the source address of IP packets on the untrusted ports.
+note: Trunk ports are trusted by default and access ports aren’t. That is why no uplink appears above. If your DHCP server sits on an access port, put that port in a group with overrides trusted.
+note: This is the syntax with vlans, for EX and QFX switches with the newer layer 2 software. Older EX models use ethernet-switching-options secure-access-port instead.
+verify: show dhcp-security binding ## Address, MAC, VLAN and port of each client. It has to be complete before you add the two checks.
+verify: show dhcp-security arp inspection statistics ## Passed and failed ARP packets for each port.
+== eos
+address locking ##! EOS has one feature for all three jobs, called IP address locking. It asks the DHCP server who has which address, so it doesn’t have to overhear the lease.
+   dhcp server ipv4 10.0.99.5 ## The server to ask. It has to support DHCP leasequery, RFC 4388, and allow this switch to use it.
+   local-interface Management1 ##! The switch sends its questions from this interface’s address.
+   lease 10.0.10.50 mac 0200.0000.0050 ##! The printer with its static address.
+interface Ethernet1
+   address locking ##! Turns it on for this port. Leave it off the uplink. Any DHCP server on this port is ignored.
+      address-family ipv4 ##! From now on, IP and ARP packets need an authorized source address. This form is for EOS 4.31 and later. Before that, it was address locking ipv4 on one line.
+interface Ethernet3
+   address locking ##! The printer’s port.
+      address-family ipv4 ##! Allowed because of the lease line above.
+note: EOS also has ip dhcp snooping, but it does another job. It adds option 82 so that the server learns the port. According to Arista, it has no trusted ports, so it doesn’t stop a rogue server.
+note: To block only rogue DHCP servers at first, add locked-address ipv4 enforcement disabled under address locking. IP and ARP then pass unchecked. That makes a safe first step.
+note: EOS has ip arp inspection and ip verify source too. They compare with bindings that you enter by hand.
+verify: show address locking ## Whether it is active, on which ports, and whether enforcement is on.
+verify: show address locking table ipv4 ## The authorized addresses, with MAC and port.

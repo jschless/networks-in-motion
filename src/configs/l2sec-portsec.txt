@@ -1,0 +1,46 @@
+title: Port security and storm control
+intro: An access port for one user, with room for a second address. Sending out more than that, or a burst of broadcasts, is a sign of trouble.
+== ios
+errdisable recovery cause psecure-violation ## Lets a port that violated the rule come back by itself. Needed only with the violation mode shutdown.
+errdisable recovery interval 300 ## The wait in seconds. 300 is the default, and it applies to every cause.
+interface GigabitEthernet0/1
+ switchport mode access ## Port security needs a fixed mode. It refuses a port that still negotiates trunking.
+ switchport access vlan 10 ## The users’ VLAN.
+ switchport port-security maximum 2 ## The default is 1. A phone with a PC behind it often needs 3, because the phone can show up in both VLANs.
+ switchport port-security violation restrict ## Drops, logs and counts. The default is shutdown.
+ switchport port-security aging time 10 ## Minutes. By default, a dynamic address stays until the link goes down, which never happens behind a phone or a desk switch.
+ switchport port-security aging type inactivity ## Counts the minutes of silence, not the minutes since the address was learned.
+ switchport port-security ## Turns it on. Without this line, the others are accepted and do nothing.
+ storm-control broadcast level 1.00 ## Percent of the link’s bandwidth. Anything above it is dropped. Off by default.
+ storm-control multicast level 1.00 ## The same for multicast. Measure first if you carry video.
+ storm-control action trap ## Also reports it. By default, excess traffic is dropped without a word. The other action is shutdown.
+note: For fixed addresses, add switchport port-security mac-address sticky and save the configuration. Sticky addresses don’t age.
+verify: show port-security interface GigabitEthernet0/1 ## Status, number of addresses, and the violation count. Port Security: Disabled means that the bare command is missing.
+verify: show port-security address ## Every secure address, its type and port.
+verify: show interfaces status err-disabled ## Ports that are shut, and the reason. Look for psecure-violation.
+verify: show storm-control broadcast ## The limit and the current level for each port.
+== junos
+set vlans USERS vlan-id 10 ## Junos refers to the VLAN by this name.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members USERS ## The users’ VLAN on an access port.
+set switch-options interface ge-0/0/1.0 interface-mac-limit 2 ## At most two addresses on this port. There is no such limit by default.
+set switch-options interface ge-0/0/1.0 interface-mac-limit packet-action drop-and-log ## Comparable to restrict. The default is drop, and shutdown is available on EX.
+set switch-options interface ge-0/0/1.0 persistent-learning ##! Comparable to sticky. Addresses survive a link failure and a restart, with no need to commit them. Leave it out where people move around.
+set forwarding-options storm-control-profiles EDGE all bandwidth-percentage 1 ## A named profile for broadcast, multicast and unknown unicast together.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching storm-control EDGE ## Applies the profile to the port. The default profile allows 80 percent.
+note: With action-shutdown in the profile, a storm shuts the port. Without a recovery-timeout on the interface, it then stays down until somebody clears it.
+verify: show ethernet-switching table interface ge-0/0/1.0 ## The addresses on the port. Two at most.
+verify: show ethernet-switching table persistent-learning ## The addresses that would survive a restart.
+== eos
+interface Ethernet1
+   switchport mode access ## An access port.
+   switchport access vlan 10 ## The users’ VLAN.
+   switchport port-security mac-address maximum 2 ##! The default is 1.
+   switchport port-security violation protect log ##! Drops frames from other addresses and logs it. Without log, protect is silent. The default mode is shutdown, which err-disables the port.
+   switchport port-security ##! Turns it on.
+   storm-control broadcast level 1 ##! Percent of the link’s bandwidth. Excess broadcast is dropped until the current one-second interval ends.
+   storm-control multicast level 1 ##! The same for multicast.
+note: EOS has no restrict mode. The closest is protect with log.
+note: Since EOS 4.26, protect mode keeps the addresses through a link failure and a restart, much like sticky. Where people move around, turn that off with switchport port-security persistence disabled.
+verify: show port-security interface Ethernet1 ## Whether it is on, the limit, and what happened.
+verify: show port-security mac-address ## The secure addresses.
+verify: show storm-control ## The limit for each port.

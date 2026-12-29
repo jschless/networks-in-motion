@@ -1,0 +1,16 @@
+title: The redirect ACL for guests
+intro: The server answers an unknown device with an address to open and the name of an ACL. The ACL has to be on the switch before that. It chooses which traffic is sent to the portal at 10.0.99.10.
+== ios
+ip http server ## The switch answers the device’s first web request itself, with a redirect. Without its web server, nothing is redirected.
+ip http active-session-modules none ## Keeps the management web page off that server. Skip this line if you manage the switch by web.
+ip access-list extended NAC-REDIRECT ## Spell the name exactly as on the server. In this list, permit means “redirect” and deny means “leave alone”. Nothing is blocked by it.
+ deny udp any any eq domain ## DNS stays as it is. A browser that can’t resolve a name never sends a web request.
+ deny udp any eq bootpc any eq bootps ## DHCP stays as it is.
+ deny ip any host 10.0.99.10 ## Traffic to the portal itself. Without this line, the portal page is redirected to the portal, forever.
+ permit tcp any any eq www ## Everything else on port 80 is redirected.
+note: What a guest may do is a separate question. Send a dACL with the redirect that permits DNS, DHCP and the portal and denies the rest.
+note: HTTPS can’t be redirected cleanly, because the switch has no certificate for the site that the user asked for. Browsers and phones test for a portal over plain HTTP, so port 80 is enough.
+verify: show access-session interface GigabitEthernet1/0/1 details ## Must show both “URL Redirect ACL” and “URL Redirect”.
+verify: show ip access-lists NAC-REDIRECT ## “ACL not found” or an empty list explains most redirects that don’t happen.
+== junos none: No ACL is written on the switch. EX switches have a built-in filter for this, JNPR_RSVD_FILTER_CWA, and the server names it in the Filter-Id attribute. It permits DNS, DHCP and the portal. The server must also send the address in Juniper-CWA-Redirect-URL, with the portal’s IP address in it and not a name. Both have to arrive, or nothing happens. Juniper documents this for MAC RADIUS only, not for 802.1X. You can’t see the terms of the built-in filter in the configuration.
+== eos none: Not shown. This book found no EOS documentation for a redirect ACL named by the server, and an example that nobody has confirmed would only mislead you. Look for the captive portal section in the 802.1X chapter of Arista’s manual for your release. Without a redirect, give unknown devices a guest VLAN and place the portal on the firewall or the wireless system behind it.

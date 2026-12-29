@@ -1,0 +1,103 @@
+<!--{"plane": "data", "title": "Layer 2 protection: port security, DHCP snooping and ARP inspection", "short": "Layer 2 protection", "blurb": "What one device on an access port can do to its neighbors, which check stops it, and how the same checks can cut off everyone else.", "lead": "Inside a VLAN, everyone is believed. Any device can hand out addresses, claim to be the gateway or invent MAC addresses. The access switch is the only place to stop it.", "leaves": "One access switch, one VLAN, and IPv4 only. IPv6 needs its own checks. The first figure plays one client’s start-up, shows only the first try of each message, and leaves out rate limits, duplicate address checks and the option to compare MAC addresses. It takes S1’s table as complete for X, which got its address earlier. In the second figure, a table of 8,192 entries and the numbers of frames are examples. Real switches hold from about 8,000 to several hundred thousand. The violation counter there keeps its value when the port recovers. Some releases may clear it. Device output imitates IOS and hasn’t been compared with a device.", "scripts": ["l2sec", "l2sec-packets", "figs/l2sec-edge", "figs/l2sec-port"]}-->
+<section id="l2sec-chain" data-nav="Three checks"><h2>One table, three checks</h2>
+<p>DHCP and ARP were designed for a room full of friends. DHCP snooping listens to DHCP on the switch and writes down who got which address on which port. Dynamic ARP inspection and IP source guard compare later traffic with that table.</p><figure aria-labelledby="l2sec-edge-t">
+  <div class="fighead" id="l2sec-edge-set"><h3 id="l2sec-edge-t">Protect the VLAN, or break it <small>Figure [[fig:l2sec-edge]]. A is an honest client, X is an intruder, and P is a printer with a static address. Choose what X does, what S1 checks, and what somebody forgot.</small></h3>
+<fieldset><legend>What X does</legend><div class="seg-ctl">
+<label><input type="radio" name="l2sec-edge-event" id="l2sec-edge-event0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="l2sec-edge-event" id="l2sec-edge-event1" value="dhcp"><span>Answers DHCP</span></label>
+<label><input type="radio" name="l2sec-edge-event" id="l2sec-edge-event2" value="arp" checked><span>Claims the gateway in ARP</span></label>
+<label><input type="radio" name="l2sec-edge-event" id="l2sec-edge-event3" value="ip"><span>Uses A’s IP address</span></label>
+</div></fieldset><fieldset><legend>S1 checks</legend><div class="seg-ctl">
+<label><input type="radio" name="l2sec-edge-level" id="l2sec-edge-level0" value="0"><span>Nothing</span></label>
+<label><input type="radio" name="l2sec-edge-level" id="l2sec-edge-level1" value="1"><span>DHCP snooping</span></label>
+<label><input type="radio" name="l2sec-edge-level" id="l2sec-edge-level2" value="2" checked><span>+ ARP inspection</span></label>
+<label><input type="radio" name="l2sec-edge-level" id="l2sec-edge-level3" value="3"><span>+ IP source guard</span></label>
+</div></fieldset><fieldset><legend>What somebody forgot</legend><div class="seg-ctl">
+<label><input type="radio" name="l2sec-edge-mistake" id="l2sec-edge-mistake0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="l2sec-edge-mistake" id="l2sec-edge-mistake1" value="uplink"><span>DHCP trust on the uplink</span></label>
+<label><input type="radio" name="l2sec-edge-mistake" id="l2sec-edge-mistake2" value="option"><span>Option 82</span></label>
+<label><input type="radio" name="l2sec-edge-mistake" id="l2sec-edge-mistake3" value="arptrust"><span>ARP trust on the uplink</span></label>
+<label><input type="radio" name="l2sec-edge-mistake" id="l2sec-edge-mistake4" value="alone"><span>Snooping itself</span></label>
+<label><input type="radio" name="l2sec-edge-mistake" id="l2sec-edge-mistake5" value="printer"><span>The printer</span></label>
+<label><input type="radio" name="l2sec-edge-mistake" id="l2sec-edge-mistake6" value="reload"><span>Saving the table</span></label>
+</div></fieldset></div>
+  <div class="body" id="l2sec-edge"></div>
+  <figcaption>R1, 10.0.10.1, is both the gateway and the DHCP server. The labels on the links are S1’s ports. Each protection includes the ones before it. A mistake needs the feature it belongs to, so choosing one may change what S1 checks. Click R1 to see its leases.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>DHCP snooping</dt><dd>Reads DHCP. Messages that only a server sends, such as Offer and ACK, may come in only on a trusted port. Stops a rogue server. Fills the table.</dd>
+<dt>Dynamic ARP inspection (DAI)</dt><dd>Reads ARP. The sender’s IP and MAC addresses must match the table for that port. Stops a false gateway.</dd></dl>
+<dl><dt>IP source guard</dt><dd>Reads every IP packet, in hardware. The source address must match the table for that port. Stops borrowed addresses.</dd>
+<dt>Port security</dt><dd>Reads only the source MAC address and doesn’t use the table. It gets its own section below.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>The most common rogue server isn’t an attacker. It is a home router that somebody plugged in the wrong way around. It answers faster than your server two buildings away, and half the floor gets addresses that lead nowhere. You notice because the wrong gateway and the wrong server appear in the lease.</p></div><div><p>False ARP replies are harder to see, because everything works. The victim’s cache has two IP addresses with the same MAC address, and the traffic takes one extra turn. Encryption still protects what’s inside. Everything else can be read and changed.</p></div></div>
+<div class="check"><h3>DHCP snooping is on, and the uplink is trusted. X sends A a false ARP reply for the gateway. What happens?</h3><div>
+<button type="button" data-why="Snooping has the right data, but it only reads DHCP. ARP goes past it.">S1 drops it, because the table has another MAC address for A</button>
+<button type="button" data-ok data-why="Snooping reads only DHCP. It fills the table that ARP inspection uses, but nobody turned on ARP inspection. Choose DHCP snooping in figure [[fig:l2sec-edge]] and watch.">A believes it</button>
+<button type="button" data-why="Trust applies to a whole port and to messages that arrive on it. X isn’t on the uplink.">It passes, because the uplink is trusted</button></div><output></output></div>
+</section>
+<section id="l2sec-mistakes" data-nav="Outages"><h2>How protection causes outages</h2>
+<p>All three checks drop whatever they can’t confirm. An incomplete table therefore hurts honest users first.</p>
+<div class="two" style="margin-top:18px"><dl><dt>No device gets an address</dt><dd>Look for trust on the uplink first, on every switch along the way. S1 sends client messages only toward trusted ports.</dd>
+<dt>Still no address, and S1 looks fine</dt><dd>Suspect option 82. IOS adds it as soon as snooping is on, with the relay address left at zero. An IOS server or relay takes that as a broken message and drops it.</dd>
+<dt>Addresses work, nothing else does</dt><dd>ARP inspection has no entry to compare with, or the uplink isn’t trusted for ARP. Look at the DHCP Drops counter.</dd></dl>
+<dl><dt>Only printers, cameras and badge readers fail</dt><dd>They have static addresses. Give each one an ARP ACL entry for DAI and a static binding for IP source guard. Better still, move them to DHCP with a reservation.</dd>
+<dt>It fails after a restart</dt><dd>The table was in memory. Clients don’t ask for a new lease because a switch restarted. Save the table to a file.</dd>
+<dt>A port shuts down now and then</dt><dd>A rate limit. IOS allows 15 ARP packets a second on an untrusted port and shuts the port above that. A PC that scans its subnet can exceed it.</dd></dl></div>
+<h3>Option 82 between switches</h3>
+<div class="two"><div><p>There is a second version of the option 82 problem. An access switch adds the option and sends the message to a distribution switch that also runs snooping. If the distribution port isn’t trusted, that switch drops the message, because no client should send option 82.</p></div><div><p>Either turn the option off on the access switch, or configure the distribution switch to accept it from untrusted ports. Trusting the port also works, but then the distribution switch records nothing for those clients. Its table stays empty, and ARP inspection there has nothing to use. See figure [[fig:dhcp-dora]] for what a real relay does with the option.</p></div></div>
+<h3>The order that doesn’t hurt</h3>
+<div class="two"><dl><dt>1. Trust, then snooping</dt><dd>Trust the uplinks first. Then turn snooping on for one VLAN, and have it write its table to a file.</dd>
+<dt>2. Wait</dt><dd>Snooping learns only from messages it sees. Clients that already have a lease appear when they renew, at half the lease. Wait for a full lease.</dd></dl>
+<dl><dt>3. Compare</dt><dd>Put the MAC table next to the binding table. Whoever is in the first and not in the second has a static address. List them.</dd>
+<dt>4. ARP inspection, then source guard</dt><dd>One VLAN at a time. Watch the drop counters for a few days before you go on.</dd></dl></div>
+<div class="check"><h3>You turn on DHCP snooping and ARP inspection in the same change window. The uplink is trusted for both. A minute later, most users are offline. Why?</h3><div>
+<button type="button" data-ok data-why="Their leases are older than the table. Snooping sees nothing until they renew, so ARP inspection finds no match. Turn ARP inspection off, wait for a full lease, and try again.">The table is still empty</button>
+<button type="button" data-why="That would stop new leases. These users already have addresses, and an ARP failure looks different: address fine, gateway unreachable.">The server rejects option 82</button>
+<button type="button" data-why="The rate limit shuts single ports that send too much ARP. It wouldn’t hit most users in a minute.">The ARP rate limit</button></div><output></output></div>
+</section>
+<section id="l2sec-port-security" data-nav="Port security"><h2>Port security counts devices</h2>
+<p>A switch learns from every source MAC address it sees, and the sender chooses that address. A device that invents thousands of them can fill the table. After that, the switch floods traffic for every address it couldn’t learn. Port security sets a limit for each port.</p><figure aria-labelledby="l2sec-port-t">
+  <div class="fighead" id="l2sec-port-set"><h3 id="l2sec-port-t">One port, too many addresses <small>Figure [[fig:l2sec-port]]. Choose what happens at the desk and how Gi0/1 is configured. Watch who else loses the network.</small></h3>
+<fieldset><legend>At the desk</legend><div class="seg-ctl">
+<label><input type="radio" name="l2sec-port-story" id="l2sec-port-story0" value="desk" checked><span>A desk switch</span></label>
+<label><input type="radio" name="l2sec-port-story" id="l2sec-port-story1" value="swap"><span>Another laptop</span></label>
+<label><input type="radio" name="l2sec-port-story" id="l2sec-port-story2" value="reload"><span>S1 restarts first</span></label>
+<label><input type="radio" name="l2sec-port-story" id="l2sec-port-story3" value="flood"><span>Invented addresses</span></label>
+</div></fieldset><fieldset><legend>Violation mode</legend><div class="seg-ctl">
+<label><input type="radio" name="l2sec-port-mode" id="l2sec-port-mode0" value="off"><span>No port security</span></label>
+<label><input type="radio" name="l2sec-port-mode" id="l2sec-port-mode1" value="protect"><span>Protect</span></label>
+<label><input type="radio" name="l2sec-port-mode" id="l2sec-port-mode2" value="restrict"><span>Restrict</span></label>
+<label><input type="radio" name="l2sec-port-mode" id="l2sec-port-mode3" value="shutdown" checked><span>Shutdown</span></label>
+</div></fieldset><fieldset><legend>Maximum</legend><div class="seg-ctl">
+<label><input type="radio" name="l2sec-port-max" id="l2sec-port-max0" value="1" checked><span>1</span></label>
+<label><input type="radio" name="l2sec-port-max" id="l2sec-port-max1" value="2"><span>2</span></label>
+<label><input type="radio" name="l2sec-port-max" id="l2sec-port-max2" value="3"><span>3</span></label>
+</div></fieldset><fieldset><legend>Secure addresses</legend><div class="seg-ctl">
+<label><input type="radio" name="l2sec-port-learn" id="l2sec-port-learn0" value="dynamic" checked><span>Dynamic</span></label>
+<label><input type="radio" name="l2sec-port-learn" id="l2sec-port-learn1" value="sticky"><span>Sticky, not saved</span></label>
+<label><input type="radio" name="l2sec-port-learn" id="l2sec-port-learn2" value="saved"><span>Sticky, saved</span></label>
+</div></fieldset></div>
+  <div class="body" id="l2sec-port"></div>
+  <figcaption>D is an unmanaged desk switch, and G is the gateway. The table compares what the switch counts with what it really drops, because protect keeps the difference to itself. A secure address that appears on another secure port in the same VLAN is a violation too, which the figure doesn’t show.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Protect</dt><dd>Drops the extra addresses in silence. Avoid it. You get the complaint without the log.</dd>
+<dt>Restrict</dt><dd>Drops, logs, and counts. The devices that were there first keep working. A good choice for most user ports.</dd>
+<dt>Shutdown</dt><dd>The IOS default. The port goes err-disabled, and everybody on it is offline. It is the loudest signal, and it stops everything.</dd></dl>
+<dl><dt>Dynamic</dt><dd>Forgotten when the link goes down. Limits how many devices, not which.</dd>
+<dt>Sticky</dt><dd>Written into the running configuration. It lasts through a link failure, and through a restart only if somebody saves it. Such addresses don’t age, so each office move leaves a trap behind.</dd>
+<dt>Recovery</dt><dd>By hand with shutdown and no shutdown, or on a timer. A timer without a fix brings the same outage back every five minutes.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>Port security doesn’t prove who somebody is. A device that copies the MAC address of a printer passes, because the address is all there is to check. If you need identity, use 802.1X, which has its own chapter. You seldom need both on one port, since 802.1X already limits who may send.</p></div><div><p>The bare command <code>switchport port-security</code> turns the feature on. People configure the maximum, the mode and sticky, forget that one line, and nothing happens. The output says “Port Security: Disabled”. It is an old exam trap, and it is just as common in real networks.</p></div></div>
+<div class="check"><h3>A user says that their second device has a link but no network. The port is up, the violation counter is 0, and the log is empty. Port security is on, with a maximum of 1. What is going on?</h3><div>
+<button type="button" data-why="Restrict would have raised the counter and written to the log.">The mode is restrict</button>
+<button type="button" data-ok data-why="Protect drops the frames and reports nothing. The total number of addresses equals the maximum, which is the only hint.">The mode is protect</button>
+<button type="button" data-why="In shutdown mode, the port would be err-disabled and the first device would be offline too.">The mode is shutdown</button></div><output></output></div>
+</section>
+<section id="l2sec-storms" data-nav="Storm control"><h2>Storm control, and what else belongs on the port</h2>
+<div class="two" style="margin-top:18px"><div><p>Storm control limits how much broadcast, multicast or unknown unicast may come in on a port. Above the limit, the switch drops the excess. It can also send a trap or shut the port. It doesn’t fix a loop. It keeps the rest of the network usable while you look for one.</p></div><div><p>Measure before you set a limit. An access port rarely needs more than 1 percent broadcast. Multicast is different, because a video wall can go over that and look like an attack. A percentage also means different things on different links: 1 percent is 10 Mb/s on a gigabit port and 100 Mb/s on a 10-gigabit port.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>BPDU guard</dt><dd>Stops switches behind user ports. See figure [[fig:stp-guard]].</dd>
+<dt>RA guard and DHCPv6 guard</dt><dd>IPv6 has the same trust problem, and none of the IPv4 checks here touch it. An IPv4-only network still has it, since hosts run IPv6 by default. The IPv6 chapter shows RA guard.</dd></dl>
+<dl><dt>Fixed access mode</dt><dd>A port that negotiates trunking can be talked into one, which opens every VLAN to the device behind it. The VLAN chapter covers trunks and VLAN hopping.</dd>
+<dt>Unused ports</dt><dd>Shut them down and put them in a VLAN that leads nowhere. No feature above is as reliable.</dd></dl></div>
+</section>
+<section id="l2sec-config" data-nav="Configure"><h2>Configure it</h2>[[config:l2sec-snooping]]
+[[config:l2sec-portsec]]</section>
+<section id="l2sec-labs" data-nav="Labs"><h2>Now do it on real switches</h2><ul class="labs"><li>[[nl:enterprise-access-security]]: protect a small campus against a rogue DHCP server and false ARP, without cutting off the real client.</li><li>[[nl:campus-l2-hardening]]: storm control next to BPDU guard and root guard on access ports.</li><li>[[rf:lab28_dhcp_snooping_and_dai]]: write the binding table and the ARP check.</li><li>[[rf:lab29_port_security_and_ip_source_guard]]: write the address limit and the source check.</li></ul></section>

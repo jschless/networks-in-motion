@@ -1,0 +1,117 @@
+<!--{"plane": "ctl", "title": "Policy servers: ISE, profiling and change of authorization", "short": "ISE policy, profiling and CoA", "blurb": "How a policy server decides who gets which access, how it recognizes a device it has never seen, and how it changes its mind about one that is already connected.", "lead": "The switch opens the port, but it doesn’t decide. It asks a server, and the server reads a list of rules from the top until one fits.", "leaves": "The first figure is a plain first-match evaluator. It shows how such policies are read, and it isn’t a model of what happens inside ISE or any other product. The wireless controller stands in for S1 when a phone connects, and its output is shortened. A real policy also has many more conditions, and one rule can combine several. The profiles, points and minimums in the second figure are invented and much smaller than a real library, and the example MAC addresses belong to no maker. In the third figure, the DHCP Offer and Request, the accounting responses, the download of the ACL and the time that the switch waits before MAB are left out. The server repeats a lost change twice, five seconds apart. Real timers are settings. S1 is also the DHCP relay. Device output imitates IOS XE and hasn’t been compared with a device.", "scripts": ["auth", "ise", "ise-packets", "figs/ise-policy", "figs/ise-profile", "figs/ise-coa"]}-->
+<section id="ise-order" data-nav="Policy"><h2>Three lists, each read from the top</h2>
+<p>Cisco’s Identity Services Engine (ISE) is a RADIUS server with a policy on top. Every request passes through three lists. The policy set says which rules apply. The authentication policy says where to check the login. The authorization policy says what the device may do. In each list, the first match wins and the rest isn’t read.</p><figure aria-labelledby="ise-policy-t">
+  <div class="fighead" id="ise-policy-set"><h3 id="ise-policy-t">Read the policy <small>Figure [[fig:ise-policy]]. The printer gets a guest web page, and it has no browser. Click a rule, then move it or turn it off. Then turn on “Any login” and move it to the top.</small></h3>
+<fieldset><legend>Who connects</legend><div class="seg-ctl">
+<label><input type="radio" name="ise-policy-dev" id="ise-policy-dev0" value="laptop"><span>Company laptop</span></label>
+<label><input type="radio" name="ise-policy-dev" id="ise-policy-dev1" value="phone"><span>Employee phone</span></label>
+<label><input type="radio" name="ise-policy-dev" id="ise-policy-dev2" value="printer" checked><span>Printer</span></label>
+<label><input type="radio" name="ise-policy-dev" id="ise-policy-dev3" value="unknown"><span>Unknown device</span></label>
+<label><input type="radio" name="ise-policy-dev" id="ise-policy-dev4" value="contractor"><span>Contractor</span></label>
+</div></fieldset><fieldset><legend>What goes wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="ise-policy-fault" id="ise-policy-fault0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="ise-policy-fault" id="ise-policy-fault1" value="cred"><span>Bad password or certificate</span></label>
+<label><input type="radio" name="ise-policy-fault" id="ise-policy-fault2" value="down"><span>Directory is down</span></label>
+</div></fieldset><fieldset><legend>If the MAC isn’t found</legend><div class="seg-ctl">
+<label><input type="radio" name="ise-policy-missing" id="ise-policy-missing0" value="continue" checked><span>Continue</span></label>
+<label><input type="radio" name="ise-policy-missing" id="ise-policy-missing1" value="reject"><span>Reject</span></label>
+<label><input type="radio" name="ise-policy-missing" id="ise-policy-missing2" value="drop"><span>Drop</span></label>
+</div></fieldset><div><span class="lbl" id="ise-policy-who">Selected rule</span><div class="cost-ctl"><button type="button" id="ise-policy-up">Move up</button><button type="button" id="ise-policy-down">Move down</button><button type="button" id="ise-policy-toggle">Turn off</button><button type="button" id="ise-policy-reset">Reset</button></div></div></div>
+  <div class="body" id="ise-policy"></div>
+  <figcaption>This is a generic first-match evaluator, not a picture of ISE’s internals. The phone uses Wi-Fi and the others a cable. The certificate is checked by the server itself, so the laptop doesn’t need the directory. “Never reached” marks a rule that none of the five devices gets to. The table shows what a change does to all five at once, which is the question to ask before you save a rule.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><h3>Broad rules go below narrow ones</h3><p>“Any MAC address” takes the printer before “Printers” is read. Both rules are correct, and only their order is wrong. Nothing reports it, because the request succeeds. You notice when somebody can’t print, and the log then shows a cheerful Access-Accept with the name of the wrong rule. Look at the rule name first, not at the word “accept”.</p></div>
+<div><h3>Who it is, then what it may do</h3><p>Keep the two questions apart when you troubleshoot. A reject at the login has to do with the password, the certificate or the store. Changing access rules won’t help. If the login passed and the access is wrong, the store is fine. ISE’s live log shows both answers for each request: the login rule with its store, and the access rule with its result.</p></div></div>
+<h3 style="margin-top:18px">When the login doesn’t pass</h3>
+<div class="scroll"><table class="types"><thead><tr><th scope="col">What happened</th><th scope="col">Example</th><th scope="col">ISE’s default</th><th scope="col">What the switch sees</th></tr></thead><tbody>
+<tr><th scope="row">Authentication failed</th><td>Wrong password, disabled user</td><td>Reject</td><td>Access-Reject. The port does what it is set to do after a failure.</td></tr>
+<tr><th scope="row">User not found</th><td>A MAC address that nobody has entered</td><td>Reject. For MAB, some versions ship with “continue”</td><td>Access-Reject, unless the rule says “continue”.</td></tr>
+<tr><th scope="row">Process failed</th><td>The directory can’t be reached</td><td>Drop</td><td>Silence. After its retries, the switch calls the server dead and tries the next.</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p>“Continue” goes on to the access rules without a valid login. For MAB it is useful: an unknown MAC address can then match a guest rule and get a web page. For logins it is dangerous, because a rule further down may fit a user who gave a wrong password. With PEAP and EAP-TLS, ISE can’t continue after a failure anyway. The device wouldn’t get its EAP success.</p></div><div><p>“Drop” sounds strict and is really an instruction to the switch: ask somebody else. That is right when this server has lost its directory and another one still has it. If you choose it for unknown users, a single strange device can make the switch mark a healthy server as dead, and then everybody’s login suffers.</p></div></div>
+<h3 style="margin-top:6px">What an answer can carry</h3>
+<div class="two"><dl><dt>VLAN</dt><dd>Three tunnel attributes put the port into a VLAN. Every switch understands them. The device must ask for a new address when the VLAN changes, and that is the hard part of the third section.</dd>
+<dt>Downloadable ACL (dACL)</dt><dd>The server keeps the list, and the switch fetches it for this one session. The device keeps its VLAN and address. The lines use space in the switch’s hardware, so keep them few.</dd></dl>
+<dl><dt>Security group tag (SGT)</dt><dd>A number for the group, such as 20 for employees. Devices further on filter by group and not by address. This is Cisco’s TrustSec. It needs equipment that understands tags or learns them from the server.</dd>
+<dt>URL redirect</dt><dd>An address for the browser and the name of an ACL on the switch that picks the traffic to redirect. Guests and devices that need a check are sent to a portal this way.</dd></dl></div>
+<div class="check"><h3>A contractor logs in with the right password and lands in the employees’ VLAN. What do you look at first?</h3><div>
+<button type="button" data-why="The login passed. The store did its job, and it even reported the right group.">The user’s entry in the directory</button>
+<button type="button" data-ok data-why="An accept with the wrong access means that an earlier rule matched. The log names it. Often it is a broad one, such as “any login”. Turn that rule on in figure [[fig:ise-policy]] and move it to the top.">The name of the access rule that matched</button>
+<button type="button" data-why="The switch does what the Access-Accept tells it. It put the port where the server said.">The VLAN on the switch port</button></div><output></output></div>
+</section>
+<section id="ise-evidence" data-nav="Profiling"><h2>A profile is a sum of clues</h2>
+<p>A printer can’t say who it is in a way that proves anything. So the server collects facts about it, which ISE calls attributes. Each source of facts is a probe. A profile is a set of rules, and every fact that fits adds points, called the certainty factor. The profile with the highest total wins, if it reaches its minimum.</p><figure aria-labelledby="ise-profile-t">
+  <div class="fighead" id="ise-profile-set"><h3 id="ise-profile-t">Add up the evidence <small>Figure [[fig:ise-profile]]. Pick a device and how much the server may see. Then let the two laptops pretend to be the printer.</small></h3>
+<fieldset><legend>Device</legend><div class="seg-ctl">
+<label><input type="radio" name="ise-profile-thing" id="ise-profile-thing0" value="printer" checked><span>Printer</span></label>
+<label><input type="radio" name="ise-profile-thing" id="ise-profile-thing1" value="phone"><span>IP phone</span></label>
+<label><input type="radio" name="ise-profile-thing" id="ise-profile-thing2" value="copy"><span>Laptop, printer’s MAC</span></label>
+<label><input type="radio" name="ise-profile-thing" id="ise-profile-thing3" value="better"><span>Laptop, better copy</span></label>
+</div></fieldset><fieldset><legend>Probes in use</legend><div class="seg-ctl">
+<label><input type="radio" name="ise-profile-probes" id="ise-profile-probes0" value="radius"><span>RADIUS only</span></label>
+<label><input type="radio" name="ise-profile-probes" id="ise-profile-probes1" value="dhcp" checked><span>+ DHCP</span></label>
+<label><input type="radio" name="ise-profile-probes" id="ise-profile-probes2" value="web"><span>+ LLDP and HTTP</span></label>
+<label><input type="radio" name="ise-profile-probes" id="ise-profile-probes3" value="scan"><span>+ scan</span></label>
+</div></fieldset></div>
+  <div class="body" id="ise-profile"></div>
+  <figcaption>Each block is one fact with its points. Black blocks are new. The dashed line is the minimum that the profile needs. “Change” in the bottom lane marks the moment when the profile changes and the device needs different access. The points are examples.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>RADIUS</dt><dd>Comes free with every login. It brings the MAC address, and the first half names the maker. With a device sensor, the switch also packs DHCP, LLDP and CDP facts into accounting. This is the best probe to begin with.</dd>
+<dt>DHCP</dt><dd>The host name, the vendor class and the order of the requested options. The server receives a copy, because the switch relays DHCP to it as well.</dd>
+<dt>HTTP</dt><dd>The browser names itself and its operating system. The server sees that when a device opens its portal.</dd></dl>
+<dl><dt>SNMP</dt><dd>The server asks the switch for its LLDP and CDP tables. Useful when the switch has no sensor.</dd>
+<dt>Active scan and DNS</dt><dd>The server probes open ports, or looks the address up by name. Scans can upset fragile equipment, for example in hospitals and factories. Exclude it.</dd>
+<dt>NetFlow</dt><dd>Says who talks to whom. It is a lot of data for a few facts, so it is rarely the first choice.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><h3>Why the identity changes after the device connects</h3><p>At the first request, the server knows a MAC address and nothing else. DHCP comes later, and the device can send it only after it has some access. So the first answer is always given too early. A closed port with a plain reject for unknown devices can never learn more. Give them enough for DHCP and DNS, and let the evidence come in.</p></div><div><h3>Evidence isn’t proof</h3><p>A MAC address is printed on the printer, and a device can send any DHCP option it likes. A profile is therefore a guess about an honest device. Plan for the dishonest one: a profile should open only what a printer needs, such as the way to the print server. Then a successful imitation wins very little. Raise an alarm when a known printer suddenly looks like a PC. ISE can flag such anomalous behavior and act on it.</p></div></div>
+<div class="check"><h3>New printers stay “unknown”. In the log, the server knows their MAC address and the maker, but nothing about DHCP. The printers do get addresses. What is missing?</h3><div>
+<button type="button" data-why="Then the printers would have no address either.">A DHCP scope for the VLAN</button>
+<button type="button" data-ok data-why="The real DHCP server answers, so relaying works in general. The policy server simply never sees the requests. Add it as a second helper address, or turn on the switch’s sensor and accounting.">The copy of DHCP to the policy server</button>
+<button type="button" data-why="A lower minimum would accept a maker’s name as proof. Everything by that maker would become a printer, including its laptops.">A lower minimum in the printer profile</button></div><output></output></div>
+</section>
+<section id="ise-change" data-nav="Change"><h2>The server speaks first</h2>
+<p>In RADIUS, the switch asks and the server answers. When the server learns something new about a connected device, it has nothing to answer. A change of authorization (CoA) turns the roles around: the server sends a request, and the switch listens. RFC 5176 defines it on UDP port 3799. Cisco used port 1700 before that, and IOS still does by default.</p><figure aria-labelledby="ise-coa-t">
+  <div class="fighead" id="ise-coa-set"><h3 id="ise-coa-t">Change the access of a connected printer <small>Figure [[fig:ise-coa]]. The switch reports success, and the printer is dead. Find the action that fixes it. Then break the change itself, and open the messages.</small></h3>
+<fieldset><legend>The server asks for</legend><div class="seg-ctl">
+<label><input type="radio" name="ise-coa-act" id="ise-coa-act0" value="reauth" checked><span>Reauthentication</span></label>
+<label><input type="radio" name="ise-coa-act" id="ise-coa-act1" value="bounce"><span>Port bounce</span></label>
+<label><input type="radio" name="ise-coa-act" id="ise-coa-act2" value="kill"><span>Disconnect</span></label>
+</div></fieldset><fieldset><legend>What changes</legend><div class="seg-ctl">
+<label><input type="radio" name="ise-coa-change" id="ise-coa-change0" value="vlan" checked><span>The VLAN</span></label>
+<label><input type="radio" name="ise-coa-change" id="ise-coa-change1" value="acl"><span>Only the dACL</span></label>
+</div></fieldset><fieldset><legend>What is wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="ise-coa-fault" id="ise-coa-fault0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="ise-coa-fault" id="ise-coa-fault1" value="off"><span>CoA not enabled</span></label>
+<label><input type="radio" name="ise-coa-fault" id="ise-coa-fault2" value="port"><span>Wrong port</span></label>
+<label><input type="radio" name="ise-coa-fault" id="ise-coa-fault3" value="secret"><span>Wrong secret</span></label>
+<label><input type="radio" name="ise-coa-fault" id="ise-coa-fault4" value="session"><span>Old session</span></label>
+</div></fieldset></div>
+  <div class="body" id="ise-coa"></div>
+  <figcaption>NAC is the policy server, 10.0.99.10. S1 is the switch, 10.0.99.2, and the gateway of VLANs 40 and 90. Logins use the secret “Example-login-key” and changes use “Example-coa-key”. The timeline shows steps, not real time. The hashes in the packets are real, so Wireshark can verify them. In the bottom part of the output, the counters are the figure’s own and not a command.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Reauthenticate</dt><dd>The switch sends the login again for the same session, and the new answer replaces the old one. Nobody loses the link. The usual choice when only a filter or a tag changes. On Cisco equipment, an attribute in the CoA-Request asks for it.</dd>
+<dt>Port bounce</dt><dd>The switch takes the port down for about ten seconds. The device notices and asks DHCP again. Everything on the port goes down with it, and a device that is powered over the cable may restart. ISE’s profiler falls back to reauthentication when a port has several sessions.</dd></dl>
+<dl><dt>Disconnect</dt><dd>A message type of its own, the Disconnect-Request. It ends the session but doesn’t touch the link on its own. The next frame starts a new login.</dd>
+<dt>ACK or NAK</dt><dd>The switch answers every message that it accepts as genuine. A NAK carries a reason, such as 503, session context not found. An ACK means that the switch will do it, not that the device works afterward.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><h3>Silence is the common failure</h3><p>Three mistakes look the same from the server: no listener, the wrong port and the wrong secret. All end in a timeout. Look on the switch. If debug aaa coa shows nothing, the message goes to a closed port or gets lost on the way. If something arrives and is thrown away, compare the secrets. A NAK means that the way is fine and the session is the problem.</p><p>Logins keep working in all these cases, so nobody complains. Printers stay in the guest VLAN, and guests log in on the portal again and again. Test a CoA by hand from the server after you add a switch.</p></div><div><h3>A new VLAN needs a new address</h3><p>The device can’t see its VLAN. If the link stays up, it keeps the old address and gateway, and the switch’s output looks perfect. A PC with 802.1X may ask DHCP again after a login. A device on MAB knows nothing about any login. Bounce the port, or avoid the problem: keep one VLAN, start with a narrow dACL and widen it. Many designs do that for this reason.</p></div></div>
+<h3 style="margin-top:18px">Three uses for one message</h3>
+<div class="two"><dl><dt>Profiling</dt><dd>Unknown becomes Printer, and the rule for printers fits. In ISE, the global setting for profiling is “No CoA” by default. The profile then changes in the list, and the port stays as it was. This is the first thing to check in a new installation.</dd>
+<dt>Posture</dt><dd>An agent on the laptop checks things like disk encryption and updates. The status begins as unknown, with access only to the server and to updates. When the agent reports “compliant”, a CoA lets the laptop in.</dd></dl>
+<dl><dt>Guest access</dt><dd>The MAC address is unknown, so the answer is a redirect to the portal. The guest logs in there, the server notes that this session now has a user, and a CoA starts MAB again. The same MAC address matches another rule this time.</dd>
+<dt>Quarantine</dt><dd>Another system, such as an intrusion detection system, tells the policy server about an infected device. The server changes the session within seconds, wherever the device is connected.</dd></dl></div>
+<div class="check"><h3>The profile changes to “Camera” and the server sends CoA messages, but they time out. The same switch logs devices in through the same server without trouble. What can you rule out?</h3><div>
+<button type="button" data-why="Logins prove only the login secret. On IOS, the key for changes stands on a separate line.">A wrong secret for changes</button>
+<button type="button" data-ok data-why="Logins go to UDP 1812 and are answered, so both directions work in general. What is left is the listener, its port, its secret, or a filter for UDP 1700 or 3799. Try them in figure [[fig:ise-coa]].">A missing route between switch and server</button>
+<button type="button" data-why="Logins start at the switch and use port 1812. They say nothing about a message that starts at the server.">A filter in front of the switch</button></div><output></output></div>
+</section>
+<section id="ise-nodes" data-nav="Nodes"><h2>Who does what in a larger installation</h2>
+<div class="two"><dl><dt>Policy administration node (PAN)</dt><dd>Where you edit the policy. The active one copies every change to the others. A second one stands by. If the active one fails, logins should go on, because it doesn’t answer the switches. You can’t change the policy until the second takes over.</dd>
+<dt>Monitoring node (MnT)</dt><dd>Collects the logs. The live log comes from here. There can be two.</dd>
+<dt>Policy service node (PSN)</dt><dd>Answers RADIUS, runs the portals and the probes, and sends the changes. These are the addresses on your switches. A large installation has many, up to 50. A small one runs all three roles on one or two machines.</dd></dl>
+<div><h3>Two traps with several service nodes</h3><p>The node that handled the login usually also sends the change. If the switch lists only the first node as a CoA client, changes work until it fails over. Then every login succeeds and every change is ignored. List all service nodes under both headings.</p><p>With a load balancer, all messages of one device must reach the same node: login, accounting, DHCP and the portal. Otherwise, one node knows the session and another one knows the printer.</p></div></div>
+<h3 style="margin-top:18px">The same job by other names</h3>
+<p>None of this needs ISE. HPE Aruba’s ClearPass calls its lists services, role mappings and enforcement policies. FreeRADIUS writes them as sections and conditions in text files, and it can send CoA messages too. PacketFence adds portals and profiling to it. Juniper Mist and Arista offer the same as a cloud service. The RADIUS attributes and the CoA messages are standard. The actions inside a CoA, such as the port bounce, are often vendor attributes. When you mix makers, check those first.</p>
+</section>
+<section id="ise-config" data-nav="Configure"><h2>Configure the switch side</h2>
+<p>The policy itself is built in ISE’s web interface, so there is no configuration file to show for it. The switch has to do three things: accept changes, report what it sees, and hold the redirect ACL.</p>[[config:ise-coa]]
+[[config:ise-profile]]
+[[config:ise-redirect]]</section>
+<section id="ise-labs" data-nav="Labs"><h2>Now do it with a real server</h2><ul class="labs"><li>[[nl:dot1x-nac]]: FreeRADIUS as the policy server, with four devices, three VLANs and an exercise that sends a Disconnect-Request.</li><li>[[nl:dot1x-ceos-practice]]: configure an Arista switch against a server that already has its rules.</li><li>[[nl:zero-trust-secure-access]]: the same idea for applications. Who the user is and what the device can prove decide together.</li></ul></section>

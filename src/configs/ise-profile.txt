@@ -1,0 +1,49 @@
+title: Give the profiler something to read
+intro: The server can’t recognize a device that it hears nothing about. The switch sends accounting for each session and a copy of every DHCP request. Users are in VLAN 90, the DHCP server is 10.0.99.53, and the policy server is 10.0.99.10.
+== ios
+aaa accounting dot1x default start-stop group radius ##! Reports the start and end of every 802.1X and MAB session. The facts below travel in these messages.
+aaa accounting update newinfo periodic 2880 ## Also reports when something new is learned, and once in 2880 minutes in any case, so that the server doesn’t forget the session.
+radius-server attribute 6 on-for-login-auth ## Sends Service-Type in every request. It is how the server tells MAB from a login.
+radius-server attribute 8 include-in-access-req ## Adds the device’s IP address when it is known.
+radius-server attribute 25 access-request include ## Sends back the Class attribute, with which some servers mark a session.
+interface Vlan90
+ ip helper-address 10.0.99.53 ## The real DHCP server.
+ ip helper-address 10.0.99.10 ## The copy for the profiler. It reads and never answers. Repeat this on every user VLAN.
+ip dhcp snooping ## The sensor reads DHCP through snooping, so both this and the next line are needed.
+ip dhcp snooping vlan 40,90 ## Trust the port toward the DHCP server as well, or clients get no address.
+lldp run ## LLDP is off by default on IOS. Phones and access points describe themselves in it.
+device-sensor filter-list dhcp list NAC-DHCP ## Which DHCP options to keep.
+ option name host-name ##! Option 12.
+ option name class-identifier ##! Option 60, the most useful one.
+ option name parameter-request-list ##! Option 55, the fingerprint of the operating system.
+device-sensor filter-spec dhcp include list NAC-DHCP ## Uses the list. Without it, the sensor sends more than the server needs.
+device-sensor notify all-changes ## Reports changes as well as first sightings. A MAC address that changes its nature is what you want to hear about.
+access-session attributes filter-list list NAC-FACTS ##! Which kinds of facts go into accounting.
+ dhcp ## What the sensor learned from DHCP.
+ lldp ## What it learned from LLDP. Add a line for cdp if you have Cisco phones.
+access-session accounting attributes filter-spec include list NAC-FACTS ##! Puts them into the accounting messages. Without this line, the switch keeps them to itself.
+note: The sensor and the helper address deliver the same DHCP facts by two roads. One is enough. The sensor also works where another device routes the VLAN.
+verify: show device-sensor cache interface GigabitEthernet1/0/1 ## What the switch has learned about the device. If this is empty, the server has nothing to work with.
+verify: show accounting ## Open sessions for which accounting is running.
+== junos
+set access profile NAC accounting order radius ## Sends accounting to RADIUS.
+set access profile NAC radius accounting-server 10.0.99.10 ## Which server receives it.
+set access profile NAC accounting coa-immediate-update ## Sends an update as soon as a change of authorization has been applied, so the server sees that it worked.
+set access profile NAC accounting update-interval 30 ## An update every 30 minutes, so the server knows that the session still exists.
+set forwarding-options dhcp-relay server-group CAMPUS 10.0.99.53 ## The real DHCP server.
+set forwarding-options dhcp-relay server-group CAMPUS 10.0.99.10 ## The policy server gets the same requests and never answers.
+set forwarding-options dhcp-relay group USERS active-server-group CAMPUS ## Everything in the server group receives each Discover.
+set forwarding-options dhcp-relay group USERS interface irb.90 ## Repeat for every user VLAN.
+set protocols lldp interface all ## Finds out what phones and access points say about themselves.
+note: This page found no Junos equivalent of the IOS device sensor. The DHCP copy is the usual road, and the server can read LLDP from the switch by SNMP.
+verify: show dhcp relay statistics ## The Discover count should rise with every new device.
+verify: show network-access aaa statistics accounting ## Requests and responses should go up together.
+== eos
+aaa accounting dot1x default start-stop group radius ##! Reports the start and end of every session.
+interface Vlan90
+   ip helper-address 10.0.99.53 ## The real DHCP server.
+   ip helper-address 10.0.99.10 ## The copy for the profiler. Repeat this on every user VLAN.
+note: LLDP is on by default in EOS. The server can read it from the switch by SNMP.
+note: Check your release for further facts that EOS can add to RADIUS messages. None are shown here, because they couldn’t be confirmed.
+verify: show ip dhcp relay counters ## Requests should rise for both servers.
+verify: show lldp neighbors detail ## What the devices say about themselves.

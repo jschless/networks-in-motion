@@ -1,0 +1,76 @@
+title: 802.1X with MAB, a VLAN from the server, and a way out when the server is dead
+intro: One desk port on SW1, with room for a phone and a PC. VLAN 10 is for offices, 20 for voice, 30 for printers and 40 is the critical VLAN. The server is 10.0.99.20.
+== ios
+aaa new-model ## Turns on the AAA commands. It also changes how administrators log in, so have a local user ready first.
+radius server AS ## The name is only used on this switch.
+ address ipv4 10.0.99.20 auth-port 1812 acct-port 1813 ## Give both ports. Older IOS versions default to 1645 and 1646.
+ key Example-secret-1 ## Must be the same on the server. A typo looks like a dead server.
+aaa group server radius NAC ## A group, so that 802.1X can use other servers than administrator logins.
+ server name AS ## Add a second server here in real life.
+aaa authentication dot1x default group NAC ## Sends 802.1X and MAB to the servers.
+aaa authorization network default group NAC ## Without this, the switch ignores the VLAN or ACL in the Accept.
+aaa accounting dot1x default start-stop group NAC ##! Tells the server when sessions start and stop.
+radius-server dead-criteria time 5 tries 3 ## How much silence makes a server dead.
+radius-server deadtime 15 ## Leaves a dead server alone for 15 minutes. With the default of 0 it is never skipped.
+dot1x system-auth-control ## The global switch. Without it, the port commands do nothing.
+dot1x critical eapol ## Sends an EAP-Success in the critical VLAN, so that the supplicant stops asking.
+vlan 10,20,30,40 ## Every VLAN that the server may name has to exist here.
+interface GigabitEthernet1/0/5
+ switchport mode access ## 802.1X needs a fixed access port.
+ switchport access vlan 10 ## Used when the Accept names no VLAN.
+ switchport voice vlan 20 ## For the phone, once the server has marked it as a voice device.
+ authentication host-mode multi-domain ## One phone and one data device. The default is single-host.
+ authentication order dot1x mab ## Try 802.1X first, and MAB after it has timed out.
+ authentication priority dot1x mab ## An 802.1X login may replace a MAB session, not the other way around.
+ authentication event server dead action authorize vlan 40 ## The critical VLAN for new devices. A multi-auth port uses “reinitialize vlan” in place of “authorize vlan”.
+ authentication event server dead action authorize voice ## Lets phones into the voice VLAN too.
+ authentication event server alive action reinitialize ## Checks everybody again when a server is back.
+ authentication violation restrict ## Drops the extra device. The default shuts the port down for everyone.
+ authentication port-control auto ## Starts to enforce. Enter it last.
+ mab ## Allows the fallback to the MAC address.
+ dot1x pae authenticator ## This port asks and doesn’t answer.
+ dot1x timeout tx-period 10 ## MAB can start after 10 × 3 = 30 seconds and not after 90.
+ spanning-tree portfast ## Otherwise spanning tree adds its own 30 seconds of waiting.
+note: This is the classic syntax. Newer releases can also use IBNS 2.0, where a policy map of events and actions takes the place of the authentication lines, and access-session commands replace them on the port. It can run 802.1X and MAB at the same time. “authentication display new-style” converts the configuration. Try it on a spare switch, because going back isn’t always possible.
+note: If the server’s record of this switch has another address than the switch uses, set the source with ip radius source-interface.
+verify: show authentication sessions interface Gi1/0/5 details ## Method, status, domain and the VLAN from the server.
+verify: show aaa servers ## State UP or DEAD, and the timeouts. Timeouts from a server that you can ping point to the shared secret.
+verify: show dot1x interface Gi1/0/5 details ## The timers in use.
+== junos
+set access radius-server 10.0.99.20 secret Example-secret-1 ## The server and the shared secret.
+set access profile NAC authentication-order radius ## Use RADIUS for this profile.
+set access profile NAC radius authentication-server 10.0.99.20 ## Which server the profile asks.
+set vlans OFFICE vlan-id 10 ## VLANs that the server names have to exist here.
+set vlans PRINTERS vlan-id 30 ## The server may send the name or the number.
+set vlans CRITICAL vlan-id 40 ## For the time when no server answers.
+set interfaces ge-0/0/5 unit 0 family ethernet-switching interface-mode access ## An access port.
+set interfaces ge-0/0/5 unit 0 family ethernet-switching vlan members OFFICE ## Used when the Accept names no VLAN.
+set protocols dot1x authenticator authentication-profile-name NAC ##! Ties 802.1X to the profile above.
+set protocols dot1x authenticator interface ge-0/0/5.0 supplicant multiple ##! Checks each device by itself, like multi-auth. The other choices are single, which lets everybody in after the first, and single-secure, which allows one device.
+set protocols dot1x authenticator interface ge-0/0/5.0 transmit-period 10 ##! The default is 30 seconds. MAC RADIUS starts after three requests.
+set protocols dot1x authenticator interface ge-0/0/5.0 mac-radius ##! The Junos name for MAB. Add restrict to skip 802.1X on ports that only have printers.
+set protocols dot1x authenticator interface ge-0/0/5.0 server-fail vlan-name CRITICAL ##! The server-dead action. Other choices are deny, permit and use-cache.
+note: The trap is the word single. On Junos it means what IOS calls multi-host.
+note: A Reject is a separate case with its own option, server-reject-vlan. It can put a refused device into a VLAN with little access.
+verify: show dot1x interface ge-0/0/5.0 detail ## State, method, VLAN and the timers.
+verify: show dot1x authentication-failed-users ## Devices that were refused.
+== eos
+radius-server host 10.0.99.20 key 0 Example-secret-1 ##! The 0 says that the key is typed in clear text.
+aaa authentication dot1x default group radius ## Sends 802.1X and MAC-based authentication to the servers.
+aaa accounting dot1x default start-stop group radius ##! Tells the server when sessions start and stop.
+dot1x system-auth-control ##! The global switch.
+dot1x ##! Settings for the whole switch.
+   aaa unresponsive action traffic allow vlan 40 ##! The server-dead action, for all ports.
+vlan 10,30,40 ## Every VLAN that the server may name has to exist here.
+interface Ethernet5
+   switchport access vlan 10 ## Used when the Accept names no VLAN.
+   dot1x pae authenticator ## This port asks and doesn’t answer.
+   dot1x port-control auto ## Starts to enforce.
+   dot1x host-mode multi-host authenticated ## Checks each device by itself, like multi-auth.
+   dot1x mac based authentication ## The EOS name for MAB.
+   spanning-tree portfast ## Otherwise spanning tree adds its own delay.
+note: The trap is the default host mode. EOS starts with multi-host, where the first login opens the port for everybody. IOS starts with single-host.
+note: Timers are shorter here. EOS repeats a request after 5 seconds by default, where IOS and Junos wait 30.
+note: Arista documents one data VLAN per port. The first device sets it, and later ones must match.
+verify: show dot1x hosts Ethernet5 ## Each MAC address with its method, state and VLAN.
+verify: show dot1x interface Ethernet5 ## The settings of the port.
