@@ -1,0 +1,67 @@
+title: Make link 2 the backup in both directions
+intro: This is R2 from the second figure. Nothing changes on R1, whose link keeps the default values. The first policy works on routes coming in and moves our outgoing traffic. The second works on our announcement and asks the world to use link 1.
+== ios
+ip prefix-list OURS seq 10 permit 203.0.113.0/24 ## Our own prefix and nothing else.
+route-map FROM-P2 permit 10
+ set local-preference 50 ## Below the default of 100, so every router in the AS prefers link 1. It travels over iBGP.
+route-map TO-P2 permit 10
+ match ip address prefix-list OURS ## What isn’t matched isn’t announced. Without this line, we would offer P2 the routes we learned from P1.
+ set as-path prepend 65000 65000 65000 ## Three extra copies of our own AS. The normal one is added as well, so P2 sees four.
+ set metric 100 ## The MED. It counts only if both links go to the same AS and R1 sends a lower one, or none.
+router bgp 65000
+ neighbor 192.0.2.5 remote-as 65020 ## The provider, P2.
+ neighbor 10.0.0.1 remote-as 65000 ## R1, over iBGP. It learns the local preference here.
+ address-family ipv4
+  network 203.0.113.0 mask 255.255.255.0 ## Announces our prefix if exactly this route is in the table.
+  neighbor 192.0.2.5 activate ## IPv4 routes for this neighbor.
+  neighbor 192.0.2.5 route-map FROM-P2 in ## Local preference belongs on the way in. On the way out to another AS it does nothing.
+  neighbor 192.0.2.5 route-map TO-P2 out ## Prepending and MED belong on the way out.
+  neighbor 10.0.0.1 activate ## The same for R1.
+  neighbor 10.0.0.1 next-hop-self ## R1 can then reach the next hop without a route to the provider’s link.
+verify: clear ip bgp 192.0.2.5 soft ## Applies a changed policy without dropping the session.
+verify: show bgp ipv4 unicast 198.51.100.0/24 ## On R2, the path from R1 should be best, with localpref 100 against 50.
+verify: show bgp ipv4 unicast neighbors 192.0.2.5 advertised-routes ## One prefix and nothing else. The list can show the route as it was before the outbound policy, so ask the provider or a looking glass for the prepended path.
+== junos
+set policy-options prefix-list OURS 203.0.113.0/24 ## Our own prefix and nothing else.
+set policy-options policy-statement FROM-P2 then local-preference 50 ## Below the default of 100. Every router in the AS prefers link 1.
+set policy-options policy-statement FROM-P2 then accept ## Take the routes.
+set policy-options policy-statement TO-P2 term OURS from prefix-list OURS ## Matches this prefix exactly.
+set policy-options policy-statement TO-P2 term OURS then as-path-prepend "65000 65000 65000" ## Three extra copies. The normal one is added as well.
+set policy-options policy-statement TO-P2 term OURS then metric 100 ## The MED.
+set policy-options policy-statement TO-P2 term OURS then accept ## This one is announced.
+set policy-options policy-statement TO-P2 term REST then reject ## Junos announces every active BGP route by default. This stops it, and with it the routes learned from P1.
+set policy-options policy-statement NEXT-HOP-SELF then next-hop self ## So that R1 can reach the next hop.
+set routing-options autonomous-system 65000 ## Our AS.
+set protocols bgp group P2 type external ## eBGP.
+set protocols bgp group P2 peer-as 65020 ## The provider.
+set protocols bgp group P2 neighbor 192.0.2.5 import FROM-P2 ## On the way in: our outgoing traffic.
+set protocols bgp group P2 neighbor 192.0.2.5 export TO-P2 ## On the way out: a wish about incoming traffic.
+set protocols bgp group INSIDE type internal ## iBGP to R1.
+set protocols bgp group INSIDE local-address 10.0.0.2 ## Our loopback.
+set protocols bgp group INSIDE export NEXT-HOP-SELF ## Applies to what R2 sends to R1.
+set protocols bgp group INSIDE neighbor 10.0.0.1 ## R1.
+note: Junos has no weight. The closest thing is an import policy that sets preference: it changes how this router rates the route and isn’t sent. The lower value wins.
+note: Junos needs no soft reset. A committed policy is applied to the routes it already holds.
+verify: show route 198.51.100.0/24 detail ## The path from P2 should carry “Inactive reason: Local Preference”.
+verify: show route advertising-protocol bgp 192.0.2.5 detail ## The announcement as P2 gets it, with MED and the prepended path.
+== eos
+ip prefix-list OURS seq 10 permit 203.0.113.0/24 ## Our own prefix and nothing else.
+route-map FROM-P2 permit 10
+   set local-preference 50 ## Below the default of 100. Every router in the AS prefers link 1.
+route-map TO-P2 permit 10
+   match ip address prefix-list OURS ## What isn’t matched isn’t announced.
+   set as-path prepend 65000 65000 65000 ## Three extra copies. The normal one is added as well.
+   set metric 100 ## The MED.
+router bgp 65000
+   neighbor 192.0.2.5 remote-as 65020 ## The provider, P2.
+   neighbor 10.0.0.1 remote-as 65000 ## R1, over iBGP.
+   address-family ipv4
+      neighbor 192.0.2.5 activate ## IPv4 routes for this neighbor.
+      neighbor 192.0.2.5 route-map FROM-P2 in ## On the way in: our outgoing traffic.
+      neighbor 192.0.2.5 route-map TO-P2 out ## On the way out: a wish about incoming traffic.
+      neighbor 10.0.0.1 activate ## The same for R1.
+      neighbor 10.0.0.1 next-hop-self ## So that R1 can reach the next hop.
+      network 203.0.113.0/24 ## Announces our prefix if this route is in the table.
+note: EOS has weight, too: neighbor 192.0.2.5 weight 200, directly under router bgp. It works as on IOS XE and stays on this router.
+verify: show ip bgp 198.51.100.0/24 detail ## The losing path says why, for example “Not best: Local Preference”.
+verify: show ip bgp neighbors 192.0.2.5 advertised-routes ## The one prefix that P2 gets.

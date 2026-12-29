@@ -1,0 +1,33 @@
+title: Make the last steps predictable, and use two paths
+intro: These lines deal with MED, age and multipath. Set the MED and age options the same way on every router in the AS, or two routers with the same routes can choose differently.
+== ios
+router bgp 65000
+ bgp deterministic-med ##! Compares the paths of each neighbor AS first. Off by default, which makes the result depend on the order of arrival.
+ bgp bestpath med missing-as-worst ## A path without MED now loses instead of winning. The default counts it as 0.
+ bgp bestpath compare-routerid ## Skips the age step, so a flap doesn’t move traffic for good. The lowest router ID decides instead.
+ bgp bestpath as-path multipath-relax ## For multipath, two AS paths only need the same length. Without it, they must be identical, so two different providers never share the load.
+ address-family ipv4
+  maximum-paths 2 ## Up to two eBGP paths in the routing table. The default is one.
+  maximum-paths ibgp 2 ## Counted separately. For iBGP, the metric to the next hop must also be equal.
+note: One path is still the best, and only that one is announced to neighbors. Multipath changes forwarding, not advertising.
+note: We left out bgp always-compare-med. It makes sense only if one side sets the MED of all paths, for example if you overwrite it on the way in.
+verify: show bgp ipv4 unicast 198.51.100.0/24 ## The paths in use say multipath, and one of them also says best.
+verify: show ip route 198.51.100.0 ## Two next hops for the route.
+== junos
+set protocols bgp path-selection external-router-id ## Skips the age step between eBGP paths. The lowest router ID decides.
+set protocols bgp group PROVIDERS type external ## eBGP. Add your providers as neighbors here.
+set protocols bgp group PROVIDERS multipath multiple-as ## Allows several paths, also from different neighbor ASs.
+set policy-options policy-statement BALANCE then load-balance per-packet ## The name is historical. It balances per flow.
+set routing-options forwarding-table export BALANCE ## Without this, the route shows two next hops and the forwarding table uses one.
+note: Junos groups paths by neighbor AS by default, so there is no deterministic MED to turn on. The statement path-selection cisco-non-deterministic turns it off.
+note: A missing MED counts as 0. We found no setting for “missing is worst”. An import policy can set a high metric on such routes.
+verify: show route 198.51.100.0/24 detail ## The inactive reason of each path that lost.
+verify: show route forwarding-table destination 198.51.100.0/24 ## Both next hops, if the export policy works.
+== eos
+router bgp 65000
+   bgp bestpath med missing-as-worst ##! A path without MED now loses. The default counts it as 0.
+   bgp bestpath tie-break router-id ## Among equal paths, the lowest router ID wins. By default EOS keeps the path that it received first.
+   maximum-paths 2 ecmp 2 ## Up to two paths in the routing table. The default is one.
+note: EOS accepts different AS paths of equal length for multipath by default. IOS XE needs multipath-relax for that and Junos needs multiple-as.
+verify: show ip bgp 198.51.100.0/24 detail ## The paths in use are marked ECMP, and a losing path says “Not best” with the reason.
+verify: show ip route 198.51.100.0/24 ## Two next hops.
