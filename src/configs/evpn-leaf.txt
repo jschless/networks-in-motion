@@ -1,0 +1,111 @@
+title: A leaf with one VLAN and one routed tenant
+intro: This is L1 of the figures, with symmetric routing. OSPF already carries the loopbacks and runs with jumbo frames. On IOS XE and EOS, Loopback0 (10.255.0.1) is for BGP and Loopback1 (10.255.1.1) for the tunnels. S1 and S2 are route reflectors for EVPN. The route targets are written out, so that every leaf has the same ones.
+== ios
+vrf definition RED ## The tenant’s routing table.
+ rd 10.255.0.1:900 ## Different on every leaf. It keeps routes from two leaves apart in BGP.
+ address-family ipv4
+  route-target both 65000:50001 stitching ##! “stitching” applies the target to the EVPN routes of this VRF. Without the word, it applies to VPNv4 routes for MPLS.
+l2vpn evpn ## Settings for all EVPN instances.
+ replication-type ingress ##! Copies broadcasts to each leaf with a type 3 route. The other choice is a multicast group in the fabric.
+ router-id Loopback1 ##! The address that this leaf uses to name its EVPN routes.
+l2vpn evpn instance 10 vlan-based ## One instance for each VLAN.
+ encapsulation vxlan ##! VXLAN rather than MPLS.
+ no auto-route-target ##! Drops the target that IOS XE makes by itself, from the AS number and the instance number. Other vendors put the VNI there, so an automatic target may not match.
+ route-target export 65000:10010 ##! Marks this leaf’s routes for the segment.
+ route-target import 65000:10010 ##! Takes the other leaves’ routes. It must equal what they export.
+vlan 10,900 ## VLAN 10 is for hosts. VLAN 900 carries no hosts. It is where the switch keeps its L3 VNI.
+vlan configuration 10
+ member evpn-instance 10 vni 10010 ##! Joins VLAN, instance and VNI. The VLAN number may differ on other leaves, the VNI may not.
+vlan configuration 900
+ member vni 50001 ##! The L3 VNI needs a VLAN of its own on this platform.
+interface Vlan10
+ vrf forwarding RED ## Set this before the address, because it removes one that is there.
+ ip address 10.1.10.1 255.255.255.0 ## The anycast gateway, the same on every leaf with VLAN 10.
+ mac-address 0200.0000.9999 ## The same on every leaf too. Otherwise a host that moves keeps a gateway MAC address that its new leaf doesn’t answer to.
+interface Vlan900
+ vrf forwarding RED
+ ip unnumbered Loopback1 ## Routes through the L3 VNI use this interface. It needs no address of its own.
+ no autostate ## Keeps it up although no port is in VLAN 900.
+interface nve1
+ source-interface Loopback1 ##! The tunnel address. It must be in OSPF, or nobody can reach this leaf’s hosts.
+ host-reachability protocol bgp ##! Learn hosts from EVPN, not from flooded frames.
+ member vni 10010 ingress-replication ##! The segment, with one copy per leaf for broadcasts.
+ member vni 50001 vrf RED ##! The L3 VNI. If this line is missing, bridging works and routing between leaves doesn’t.
+router bgp 65000
+ neighbor 10.255.0.101 remote-as 65000 ## S1, a reflector. S2 has the same lines with 10.255.0.102.
+ neighbor 10.255.0.101 update-source Loopback0 ## Loopback to loopback.
+ address-family l2vpn evpn ##! The address family for EVPN routes. It is off for every neighbor until you activate it.
+  neighbor 10.255.0.101 activate ## Turns it on for S1.
+  neighbor 10.255.0.101 send-community both ## The route targets are extended communities. Without them nobody imports anything.
+ address-family ipv4 vrf RED
+  advertise l2vpn evpn ##! Sends the VRF’s routes as type 5.
+  redistribute connected ## The subnets of this leaf. That is what lets others find hosts that haven’t spoken yet.
+note: The core VLAN and the word stitching have no counterpart on the other two platforms. Check the guide for your release, because newer ones have a shorter form of this configuration.
+verify: show nve peers ## One line per leaf and VNI. L2CP is a bridged segment and L3CP the routed one. No L3CP line means no routing to that leaf.
+verify: show l2vpn evpn mac ## Local hosts show a port, remote ones the tunnel address of their leaf.
+verify: show bgp l2vpn evpn ## The number in the first brackets is the route type.
+verify: show ip route vrf RED ## Remote hosts are /32 routes from BGP, through Vlan900.
+== junos
+set interfaces lo0 unit 0 family inet address 10.255.0.1/32 ## One loopback address for BGP and for the tunnels. That is the usual way on Junos. The other platforms could do the same.
+set protocols bgp group EVPN type internal ## iBGP to the spines.
+set protocols bgp group EVPN local-address 10.255.0.1 ## Loopback to loopback.
+set protocols bgp group EVPN family evpn signaling ## The EVPN family. Junos sends extended communities without being asked.
+set protocols bgp group EVPN neighbor 10.255.0.101 ## S1. Add S2 the same way.
+set switch-options vtep-source-interface lo0.0 ## The tunnel address.
+set switch-options route-distinguisher 10.255.0.1:10 ## Different on every leaf.
+set switch-options vrf-target target:65000:1 ## The default target for everything that has none of its own.
+set protocols evpn encapsulation vxlan ## VXLAN rather than MPLS.
+set protocols evpn extended-vni-list all ## Announce every VNI that has a VLAN here. Junos ignores a VNI that isn’t on the list.
+set protocols evpn vni-options vni 10010 vrf-target target:65000:10010 ## The target of this segment, the same on every leaf.
+set protocols evpn default-gateway do-not-advertise ##! Every leaf has the same gateway IP and MAC address, so nobody has to be told about them.
+set vlans V10 vlan-id 10 ## The VLAN on the ports.
+set vlans V10 vxlan vni 10010 ## Its number in the fabric.
+set vlans V10 l3-interface irb.10 ## The gateway for this VLAN.
+set interfaces irb unit 10 family inet address 10.1.10.1/24 ## The anycast gateway, the same on every leaf.
+set interfaces irb unit 10 mac 02:00:00:00:99:99 ## The same on every leaf too.
+set routing-instances RED instance-type vrf ## The tenant’s routing table.
+set routing-instances RED interface irb.10 ## Puts the gateway into it.
+set routing-instances RED route-distinguisher 10.255.0.1:900 ## Different on every leaf.
+set routing-instances RED vrf-target target:65000:50001 ## The tenant’s target, the same on every leaf.
+set routing-instances RED protocols evpn irb-symmetric-routing vni 50001 ##! Junos is asymmetric for type 2 routes unless you set this.
+set routing-instances RED protocols evpn ip-prefix-routes advertise direct-nexthop ## Sends the VRF’s subnets as type 5.
+set routing-instances RED protocols evpn ip-prefix-routes encapsulation vxlan ## Wraps them in VXLAN.
+set routing-instances RED protocols evpn ip-prefix-routes vni 50001 ## The L3 VNI, the same number as above.
+note: Mixed fabrics fail here. A Junos leaf without irb-symmetric-routing expects every VLAN on every leaf, and a symmetric leaf doesn’t.
+verify: show ethernet-switching table ## Remote hosts show a vtep interface. The flag DR means that the entry came from the control plane.
+verify: show evpn database ## Each MAC address with its source, which is a port or another leaf, and its IP address.
+verify: show route table RED.inet.0 ## Remote hosts are /32 routes.
+== eos
+vrf instance RED ## The tenant’s routing table.
+ip routing ## Off by default. This is for the fabric.
+ip routing vrf RED ## Off by default too, and easy to forget. Without it the VRF doesn’t route.
+ip virtual-router mac-address 02:00:00:00:99:99 ## The gateway’s MAC address, one for the whole switch and the same on every leaf.
+vlan 10 ## The VLAN on the ports.
+interface Vlan10
+   vrf RED ## Before the address, because it removes one that is there.
+   ip address virtual 10.1.10.1/24 ## The anycast gateway. This form needs no unique address on each leaf.
+interface Vxlan1
+   vxlan source-interface Loopback1 ## The tunnel address. It must be in OSPF.
+   vxlan udp-port 4789 ## The default.
+   vxlan vlan 10 vni 10010 ## The segment.
+   vxlan vrf RED vni 50001 ## The L3 VNI. This line makes the routing symmetric. EOS picks an internal VLAN by itself.
+router bgp 65000
+   router-id 10.255.0.1 ## Set by hand, as always.
+   neighbor 10.255.0.101 remote-as 65000 ## S1. Add S2 the same way.
+   neighbor 10.255.0.101 update-source Loopback0 ## Loopback to loopback.
+   neighbor 10.255.0.101 send-community extended ## Without it, the route targets stay behind and nobody imports anything.
+   vlan 10
+      rd 10.255.0.1:10 ## Different on every leaf.
+      route-target both 65000:10010 ## The target of this segment, the same on every leaf.
+      redistribute learned ## Announces hosts that this leaf has learned. Without it, the leaf receives routes and sends no type 2.
+   vrf RED
+      rd 10.255.0.1:900 ## Different on every leaf.
+      route-target import evpn 65000:50001 ## Takes the tenant’s routes.
+      route-target export evpn 65000:50001 ## Marks this leaf’s routes for the tenant.
+      redistribute connected ## Sends the subnets as type 5.
+   address-family evpn
+      neighbor 10.255.0.101 activate ## Off by default for EVPN.
+verify: show vxlan vtep ## The other leaves. An empty list means that no usable type 3 route has arrived.
+verify: show vxlan address-table ## Remote hosts and the leaf each one is behind.
+verify: show bgp evpn route-type mac-ip ## The type 2 routes. Use imet for type 3 and ip-prefix ipv4 for type 5.
+verify: show ip route vrf RED ## Remote hosts are /32 routes with VNI 50001 and a router MAC.

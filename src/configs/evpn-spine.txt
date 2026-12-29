@@ -1,0 +1,40 @@
+title: A spine that reflects EVPN routes
+intro: This is S1. It has no tunnel interface, no VLAN and no VRF. It forwards the outer packets with OSPF and passes EVPN routes from leaf to leaf. The three leaves are its clients.
+== ios
+router bgp 65000
+ bgp router-id 10.255.0.101 ## Set by hand.
+ no bgp default ipv4-unicast ## These sessions carry EVPN only. OSPF does the rest.
+ neighbor LEAVES peer-group ## One group for all leaves.
+ neighbor LEAVES remote-as 65000 ## The same AS, so iBGP.
+ neighbor LEAVES update-source Loopback0 ## Loopback to loopback.
+ neighbor 10.255.0.1 peer-group LEAVES ## L1. L2 and L3 have the same line.
+ address-family l2vpn evpn ##! The address family for EVPN routes. It is off for every neighbor until you activate it.
+  neighbor LEAVES route-reflector-client ## Pass the routes on. This also makes the spine keep routes that no VRF of its own imports.
+  neighbor LEAVES send-community both ## Without the extended ones, the route targets are lost here, for every leaf at once.
+  neighbor 10.255.0.1 activate ## EVPN for L1.
+verify: show bgp l2vpn evpn summary ## One line per leaf, with a number in the last column.
+verify: show bgp l2vpn evpn ## All routes. The next hops are the tunnel addresses of the leaves, never this spine.
+== junos
+set routing-options router-id 10.255.0.101 ## Set by hand.
+set routing-options autonomous-system 65000 ## The AS of the fabric.
+set protocols bgp group LEAVES type internal ## iBGP.
+set protocols bgp group LEAVES local-address 10.255.0.101 ## Loopback to loopback.
+set protocols bgp group LEAVES family evpn signaling ## EVPN only.
+set protocols bgp group LEAVES cluster 10.255.0.101 ## Makes the leaves clients.
+set protocols bgp group LEAVES neighbor 10.255.0.1 ## L1. Add L2 and L3.
+verify: show route table bgp.evpn.0 ## All routes. The first digit is the route type.
+== eos
+service routing protocols model multi-agent ## EVPN needs this routing process. On older releases it takes a reload, and on newer ones it is the default.
+router bgp 65000
+   router-id 10.255.0.101 ## Set by hand.
+   neighbor LEAVES peer group ## One group for all leaves.
+   neighbor LEAVES remote-as 65000 ## The same AS, so iBGP.
+   neighbor LEAVES update-source Loopback0 ## Loopback to loopback.
+   neighbor LEAVES route-reflector-client ## Pass the routes on.
+   neighbor LEAVES send-community extended ## Keeps the route targets on the routes.
+   neighbor 10.255.0.1 peer group LEAVES ## L1. Add L2 and L3.
+   address-family evpn
+      neighbor LEAVES activate ## EVPN is off by default.
+note: With eBGP between leaves and spines instead, there is no reflector. Each spine then needs next-hop-unchanged for EVPN on every session, on EOS and under that name on IOS XE too. Otherwise the leaves build tunnels to a spine.
+verify: show bgp evpn summary ## One line per leaf, in the state Estab.
+verify: show bgp evpn ## All routes, with the leaves as next hops.

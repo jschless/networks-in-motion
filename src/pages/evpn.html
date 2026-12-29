@@ -1,0 +1,115 @@
+<!--{"plane": "ctl", "title": "VXLAN and EVPN", "short": "VXLAN and EVPN", "blurb": "How a routed fabric carries VLANs, how BGP tells each leaf where the hosts are, and why a ping can cross it in one direction only.", "lead": "VXLAN puts a whole Ethernet frame into a UDP packet. EVPN is the BGP that says which switch to send it to.", "leaves": "The fabric has three leaves with one host each, OSPF underneath, and iBGP to two reflecting spines. Only S1’s copy of each BGP route is shown. S2 sends the same ones. Hosts of the second figure are already known unless you make B silent, and leaves react at once. The first frame that triggers an ARP request waits here. Real switches often drop it. Multihoming, multicast in the underlay and type 5 routes from outside are described but not shown. Withdrawals are left out where the same MAC address is used twice. Some platforms also drop tunnel packets from a leaf that has sent them no route, or accept a different VNI in a route with the right target. The spine for each flow comes from an invented hash. Device output imitates IOS XE and is shortened. It hasn’t been compared with a device.", "scripts": ["bgp-wire", "evpn", "evpn-packets", "figs/evpn-learn", "figs/evpn-irb", "figs/evpn-move"]}-->
+<section id="evpn-find" data-nav="Find a host"><h2>Every leaf needs one answer: which leaf has this address?</h2>
+<p>In a spine and leaf fabric, every link is routed, so nothing is blocked by spanning tree and all links carry traffic. But hosts still want to share a VLAN across leaves. VXLAN carries it: the leaf wraps the frame in UDP and sends it to the leaf that has the destination. The part of a leaf that does this is a VTEP, a VXLAN tunnel endpoint. The VNI, the VXLAN network identifier, says which segment the frame belongs to.</p>
+<figure aria-labelledby="evpn-learn-t">
+  <div class="fighead" id="evpn-learn-set"><h3 id="evpn-learn-t">Find B from A <small>Figure [[fig:evpn-learn]]. Watch the control plane fill the tables, then A look for B. Click a leaf or a spine to look inside. Pause and open any packet.</small></h3>
+<fieldset><legend>How leaves learn</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-learn-mode" id="evpn-learn-mode0" value="flood"><span>Flood and learn</span></label>
+<label><input type="radio" name="evpn-learn-mode" id="evpn-learn-mode1" value="evpn" checked><span>EVPN</span></label>
+</div></fieldset><fieldset><legend>ARP suppression</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-learn-sup" id="evpn-learn-sup0" value="on" checked><span>On</span></label>
+<label><input type="radio" name="evpn-learn-sup" id="evpn-learn-sup1" value="off"><span>Off</span></label>
+</div></fieldset><fieldset><legend>Before this, B</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-learn-b" id="evpn-learn-b0" value="known" checked><span>has sent something</span></label>
+<label><input type="radio" name="evpn-learn-b" id="evpn-learn-b1" value="silent"><span>was silent</span></label>
+</div></fieldset><fieldset><legend>What is wrong with L2</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-learn-fault" id="evpn-learn-fault0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="evpn-learn-fault" id="evpn-learn-fault1" value="vni"><span>Wrong VNI</span></label>
+<label><input type="radio" name="evpn-learn-fault" id="evpn-learn-fault2" value="rt"><span>Imports the wrong target</span></label>
+<label><input type="radio" name="evpn-learn-fault" id="evpn-learn-fault3" value="list"><span>Not on flood lists</span></label>
+<label><input type="radio" name="evpn-learn-fault" id="evpn-learn-fault4" value="lo"><span>Tunnel address not in OSPF</span></label>
+</div></fieldset></div>
+  <div class="body" id="evpn-learn"></div>
+  <figcaption>A, B and C share the subnet 10.1.10.0/24 and VNI 10010. The label below each leaf is the VNI it uses for them. The leaves’ tunnel addresses are 10.255.1.1 to 10.255.1.3, and their BGP addresses are 10.255.0.1 to 10.255.0.3. The figure builds each route target from the VNI, so a wrong VNI also means a wrong target. Magenta slips are BGP routes. Dots are frames from hosts, which travel inside VXLAN between leaves. With flood and learn, “not on flood lists” means that nobody typed L2 in. With EVPN, it means that L2 sends no type 3 route.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>VXLAN alone has no control plane. The first standard, RFC 7348, copies how a switch learns: flood a frame for an unknown address, and read the source address of what comes back. That needs multicast in the fabric or a flood list on every leaf. It works, and every ARP request reaches every leaf. Nothing says who is allowed to join, and a wrong entry looks like silence.</p></div><div><p>EVPN, Ethernet VPN, turns this around. A leaf learns only from its own ports and tells the others over BGP. So a remote address is known before the first frame, and you can look it up on any device. Broadcasts don’t disappear, but the largest group, ARP, is mostly answered by the first leaf.</p></div></div>
+<h3 style="margin-top:18px">The routes you need to know</h3>
+<div class="two" style="margin-top:18px"><dl><dt>Type 2, a host</dt><dd>MAC address, usually its IP address, the VNI and the tunnel address. With both addresses in it, other leaves can answer ARP and route to the host. With the MAC address alone, they can only bridge.</dd>
+<dt>Type 3, a flood list entry</dt><dd>“Send me the broadcast, unknown unicast and multicast frames of this VNI.” Those three are called BUM traffic. The sending leaf makes one copy for each entry, which is ingress replication. One frame to 50 leaves leaves the first leaf 50 times.</dd>
+<dt>Type 5, a subnet</dt><dd>An IP prefix without a MAC address. It brings in outside routes from a border leaf, and it covers hosts that haven’t spoken yet.</dd></dl>
+<dl><dt>Types 1 and 4, several uplinks</dt><dd>They belong to hosts connected to more than one leaf. The last section comes back to them.</dd>
+<dt>Route distinguisher</dt><dd>Makes equal routes from two leaves different in BGP, so a reflector passes both on. Give each leaf its own.</dd>
+<dt>Route target</dt><dd>A tag on the route. A leaf uses the route only if one of its imports matches. The chapter “L3VPN and VRFs” has the details, and they work the same way here.</dd></dl></div>
+<h3 style="margin-top:18px">When a host can’t be reached</h3>
+<div class="two" style="margin-top:18px"><dl><dt>The route is on the spine, not on the leaf</dt><dd>Look at route targets first. A leaf throws away routes that match none of its imports. If two vendors or two AS numbers meet, automatic targets often differ, because they are built from the local AS number and the VNI or an instance number.</dd>
+<dt>The route is there, but not used</dt><dd>Its next hop has no route. The tunnel address is missing from the underlay, while the BGP session runs from another loopback and stays up.</dd>
+<dt>It works in one direction</dt><dd>One leaf exports correctly and imports wrongly. The far host gets your packets and can’t answer. Always compare both leaves.</dd></dl>
+<dl><dt>It works until the host goes quiet</dt><dd>Without a type 3 route, only hosts with a type 2 route can be reached. ARP suppression hides the fault for as long as all of them stay known. Try it in the figure with suppression on and off.</dd>
+<dt>No routes with targets at all</dt><dd>Extended communities aren’t being sent. IOS and EOS need a send-community line for each neighbor, and one missing line on a spine affects the whole fabric.</dd></dl></div>
+<div class="check"><h3>A host behind L1 pings a host behind L2 in the same subnet and gets no answer. A capture on the second host shows the pings arriving. It then asks for the sender’s MAC address, and nobody replies. What do you check?</h3><div>
+<button type="button" data-why="A missing type 3 route keeps broadcasts from reaching L2. Here the trouble is what L2 knows, and it learns that from routes it receives.">Whether L2 sends a type 3 route</button>
+<button type="button" data-ok data-why="L1 has L2’s routes, because the pings arrive. L2 lacks L1’s, so it can neither answer the ARP request nor send it on. Figure [[fig:evpn-learn]] shows this with “Imports the wrong target”.">The import targets on L2</button>
+<button type="button" data-why="L1 found the host, so it did import the routes from L2.">The import targets on L1</button></div><output></output></div>
+</section>
+<section id="evpn-route" data-nav="Routing"><h2>Two subnets, and two ways to route between them</h2>
+<p>Every leaf can be the default gateway, with the same IP and MAC address everywhere. That is a distributed anycast gateway. The traffic is routed at the first switch, and a host that moves keeps its gateway. Routing and bridging in the same device is called integrated routing and bridging, IRB. The open question is what the second leaf does.</p>
+<figure aria-labelledby="evpn-irb-t">
+  <div class="fighead" id="evpn-irb-set"><h3 id="evpn-irb-t">Follow one ping between two VNIs <small>Figure [[fig:evpn-irb]]. The table shows the headers on the current link, and an inverted row has just changed. Click L1 or L2 for its routes. Open a packet to see both sets of headers.</small></h3>
+<fieldset><legend>Routing</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-irb-how" id="evpn-irb-how0" value="sym" checked><span>Symmetric</span></label>
+<label><input type="radio" name="evpn-irb-how" id="evpn-irb-how1" value="asym"><span>Asymmetric</span></label>
+</div></fieldset><fieldset><legend>VLANs on the leaves</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-irb-vlans" id="evpn-irb-vlans0" value="own" checked><span>Each leaf its own</span></label>
+<label><input type="radio" name="evpn-irb-vlans" id="evpn-irb-vlans1" value="both"><span>Both on both</span></label>
+</div></fieldset><fieldset><legend>What is different</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-irb-fault" id="evpn-irb-fault0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="evpn-irb-fault" id="evpn-irb-fault1" value="silent"><span>B was silent</span></label>
+<label><input type="radio" name="evpn-irb-fault" id="evpn-irb-fault2" value="l3vni"><span>L2 has no L3 VNI</span></label>
+<label><input type="radio" name="evpn-irb-fault" id="evpn-irb-fault3" value="mtu"><span>Spine links at MTU 1500</span></label>
+</div></fieldset></div>
+  <div class="body" id="evpn-irb"></div>
+  <figcaption>A is 10.1.10.11 in VLAN 10 and VNI 10010. B is 10.1.20.12 in VLAN 20 and VNI 10020. Both VLANs belong to the VRF RED, whose own VNI is 50001. The yellow links are the path of this packet. The MTU case sends a ping of 1,500 bytes, and the others one of 60 bytes. Spine links allow 9,000 bytes unless you choose the last fault.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Asymmetric: route, then bridge</dt><dd>The first leaf does all the routing and bridges into the destination’s VNI. The second leaf only bridges. So every leaf needs every VLAN and an entry for every host. It is simple, and it stops scaling.</dd>
+<dt>Symmetric: route, and route again</dt><dd>The first leaf routes into a VNI that belongs to the VRF, the L3 VNI. The second leaf routes from there into the VLAN. A leaf needs only the VLANs of its own hosts.</dd></dl>
+<dl><dt>The router MAC</dt><dd>A routed packet has no Ethernet header of its own, but VXLAN carries frames. So the inner destination is the second leaf’s router MAC, which that leaf announces as an extended community. If it is missing, the route can’t be used.</dd>
+<dt>They don’t mix</dt><dd>Both leaves must agree. NX-OS is symmetric by default, Junos is asymmetric for type 2 routes until you configure it, and EOS is symmetric once the VRF has a VNI.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>The L3 VNI is the first thing to check when hosts in one subnet reach each other across the fabric and hosts in two subnets don’t. Bridging needs only the VLAN’s VNI. Routing also needs the VRF’s VNI, its route targets and the router MAC. If any of them is missing on one leaf, only that leaf’s hosts are cut off, and only from other leaves.</p></div><div><p>Silent hosts are the second. If the first leaf has no host route, it needs the subnet as a type 5 route, or nothing at all is left to match. With the VLAN on both leaves, it asks with ARP, and another leaf takes the answer because it owns the same gateway MAC address. Only the type 2 route that follows gets traffic moving.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p>That is also why a ping from a leaf to a remote host often fails while everything works. The leaf sends it from the gateway address, and the reply stops at the nearest leaf, which has the same address. Test from a host, or give each leaf a loopback of its own in the VRF and use that as the source.</p></div><div><p>VXLAN adds 50 bytes to each IP packet: outer IP 20, UDP 8, VXLAN 8 and the inner Ethernet header 14. With IPv6 outside, it is 70. A leaf must not fragment, so the fabric needs an MTU of at least 1,550 for ordinary hosts. Most people set about 9,000 on every link. When one link was forgotten, small pings pass, sessions open, and large transfers hang.</p></div></div>
+<div class="check"><h3>In a symmetric fabric, L1 has only VLAN 10. A pings B in VLAN 20 behind L2. Which VNI does the packet carry between the leaves?</h3><div>
+<button type="button" data-why="L1 has already routed the packet, so it has left VLAN 10.">10010, the VNI of A’s VLAN</button>
+<button type="button" data-why="That is asymmetric routing. L1 would need VLAN 20 for it, and doesn’t have it.">10020, the VNI of B’s VLAN</button>
+<button type="button" data-ok data-why="L1 routes into the VRF’s own VNI, and L2 routes from there into VLAN 20. The reply uses the same VNI. See figure [[fig:evpn-irb]].">50001, the VNI of the VRF</button></div><output></output></div>
+</section>
+<section id="evpn-mobility" data-nav="Moves"><h2>When a host moves, the higher number wins</h2>
+<p>Virtual machines move to another server and keep their addresses. For a moment two leaves claim the same host. BGP has no sense of which route is newer, so EVPN adds a sequence number.</p>
+<figure aria-labelledby="evpn-move-t">
+  <div class="fighead" id="evpn-move-set"><h3 id="evpn-move-t">Move a machine under load <small>Figure [[fig:evpn-move]]. M starts behind L1 and a client behind L3 keeps sending to it. Pick what happens, then turn the sequence number off to see what it is for.</small></h3>
+<fieldset><legend>What M does</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-move-what" id="evpn-move-what0" value="move" checked><span>Moves and speaks</span></label>
+<label><input type="radio" name="evpn-move-what" id="evpn-move-what1" value="quiet"><span>Moves silently</span></label>
+<label><input type="radio" name="evpn-move-what" id="evpn-move-what2" value="twice"><span>Exists twice</span></label>
+</div></fieldset><fieldset><legend>Sequence number</legend><div class="seg-ctl">
+<label><input type="radio" name="evpn-move-seq" id="evpn-move-seq0" value="on" checked><span>Compared</span></label>
+<label><input type="radio" name="evpn-move-seq" id="evpn-move-seq1" value="off"><span>If there were none</span></label>
+</div></fieldset></div>
+  <div class="body" id="evpn-move"></div>
+  <figcaption>M is 10.1.10.50 with MAC address 02:00:00:00:0d:0d. The reflecting spine between the leaves isn’t drawn, but the packets show its marks. The text beside L3 is where L3 sends frames for M. The lanes show what each leaf believes: a filled bar means on a port of its own, and an outlined one means behind another leaf. Teal lines are frames, and a cross is a lost one. The standard doesn’t allow the case without a number. It is here to show the reason for it.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>How the number works</dt><dd>A leaf that sees a remote MAC address on its own port announces it with the highest number it knows plus one. The old leaf hears a higher number and withdraws. If two numbers are equal, the lower tunnel address wins.</dd>
+<dt>A silent move</dt><dd>No leaf announces what it hasn’t seen. Hypervisors send a frame on behalf of a machine that has moved, so the outage is short. A bare-metal failover without a gratuitous ARP can take minutes, until old entries expire.</dd></dl>
+<dl><dt>A duplicate address</dt><dd>The number climbs and never settles. By default in the standard, five moves within 180 seconds make it a duplicate, and the leaf stops announcing it. Vendors then differ in how it is released. Look in the log for a duplicate or frozen MAC address, find both ports, and remove the wrong one.</dd>
+<dt>A loop looks the same</dt><dd>A cable that joins two leaves behind the fabric makes every host seem to move. If many addresses move at once, look for a layer 2 loop. EVPN doesn’t run spanning tree across the tunnels.</dd></dl></div>
+<div class="check"><h3>A host’s MAC address has sequence number 214, and it was 180 an hour ago. What does that suggest?</h3><div>
+<button type="button" data-why="The number changes only when another leaf claims the address. Aging removes a route and doesn’t raise the number.">Normal aging</button>
+<button type="button" data-ok data-why="Each claim adds one. The moves are too far apart to reach five in 180 seconds, so nobody has stopped it. Look for a duplicate MAC address, a badly configured server team, or a loop.">The address is appearing behind two leaves in turn</button>
+<button type="button" data-why="A reflector doesn’t touch the sequence number.">The route is being reflected too often</button></div><output></output></div>
+</section>
+<section id="evpn-fabric" data-nav="The fabric"><h2>What has to be true underneath</h2>
+<p>The underlay has one job: to carry packets between tunnel addresses. The spines know no hosts, no VLANs and no tenants. That is why a fabric grows by adding leaves.</p>
+<div class="two" style="margin-top:18px"><dl><dt>IGP and iBGP</dt><dd>OSPF or IS-IS carries the loopbacks. EVPN runs as iBGP with the spines as reflectors, as in the figures here. The chapter “iBGP at scale” explains reflectors.</dd>
+<dt>eBGP for everything</dt><dd>Each leaf has its own private AS number, and the same sessions carry loopbacks and EVPN. Two things must change. The spines have to leave the next hop alone, or tunnels end on a spine that can’t open them. And a spine without VRFs must be told to keep routes that it doesn’t import, on platforms that drop them.</dd>
+<dt>Using all the links</dt><dd>A flow stays on one path, because the outer UDP source port is a hash of the inner headers. A firewall or capture filter should match destination port 4789 only.</dd></dl>
+<dl><dt>A server on two leaves, with MLAG</dt><dd>The two leaves act as one bundle, as the chapter “EtherChannel and MLAG” shows, and share a tunnel address. The rest of the fabric sees one leaf. The pair needs a peer link and settings that match.</dd>
+<dt>A server on two leaves, with EVPN</dt><dd>The bundle gets an Ethernet segment identifier, ESI. Type 4 routes let the leaves find each other and elect one to deliver broadcasts. Type 1 routes let remote leaves share load over both, and drop a whole failed link with one withdrawal. No peer link is needed, and more than two leaves can take part.</dd>
+<dt>No encryption, no password</dt><dd>VXLAN has neither. Whoever can send UDP 4789 to a leaf can put frames into a VLAN. Drop that port at the edge of the fabric, and don’t route tenants into the underlay.</dd></dl></div>
+<h3 style="margin-top:18px">Check it from the bottom up</h3>
+<div class="two" style="margin-top:18px"><div><p>First ping from tunnel address to tunnel address, with 1,550 bytes and the don’t-fragment bit. Then look at the EVPN sessions, and at type 3 routes on both leaves. An empty list of tunnel neighbors ends the search here.</p></div><div><p>Then follow one host: is it in the MAC table of its own leaf, is its type 2 route on the spine, does the other leaf have it, and is the next hop reachable? For routed traffic, add the L3 VNI and the /32 in the VRF. The first step that fails names the fault.</p></div></div>
+<div class="check"><h3>You change a fabric from iBGP with reflectors to eBGP. All sessions are up and every leaf has all type 2 routes, but no traffic crosses. The next hop of each route is a spine’s address. What is missing?</h3><div>
+<button type="button" data-ok data-why="An eBGP router puts its own address in as the next hop. The leaves then build tunnels to a spine, which has no VTEP. A reflector doesn’t have this problem, because it leaves the next hop alone.">Next hop unchanged on the spines</button>
+<button type="button" data-why="A leaf already sets its own tunnel address. The damage happens on the spine.">Next hop self on the leaves</button>
+<button type="button" data-why="That would hide the mistake and make every frame stop at a spine. The spines should only route.">A VTEP on the spines</button></div><output></output></div>
+</section>
+<section id="evpn-config" data-nav="Configure"><h2>Configure it</h2>[[config:evpn-leaf]]
+[[config:evpn-spine]]</section>
+<section id="evpn-labs" data-nav="Labs"><h2>Now do it on real routers</h2><ul class="labs"><li>[[nl:vxlan-evpn]]: build four leaves with two tenants, with eBGP underneath, and prove that the tenants can’t reach each other.</li><li>[[nl:vxlan-evpn-srlinux]]: the same ideas on a working Nokia fabric, with OSPF and a reflector as in this chapter.</li><li>[[nl:debug-vxlan-evpn]]: BGP is healthy and hosts can’t talk. Find out why.</li><li>[[nl:evpn-border-ceos]]: connect one tenant to the outside with type 5 routes.</li><li>[[nl:dci-evpn-multisite]]: join two fabrics, then repair a wrong import target.</li><li>[[rf:lab39_bgp_evpn_vxlan_basics]]: write the check that accepts a type 2 route only for a known VNI.</li></ul></section>
