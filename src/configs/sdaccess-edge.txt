@@ -1,0 +1,48 @@
+title: A fabric edge with LISP and VXLAN
+intro: This is E1 from the first figure, with one virtual network and the pool that A is in. The underlay already routes between the loopbacks. Catalyst Center produces the same kind of configuration with longer names. The key is invented.
+== ios
+system mtu 9100 ## Room for the 50 bytes that VXLAN adds, on every switch in the fabric. The default is 1500. Some models need a restart.
+vrf definition CAMPUS ## The virtual network. No other VRF can reach it from inside the fabric.
+ address-family ipv4
+interface Loopback0
+ ip address 10.255.2.1 255.255.255.255 ## The locator. The underlay has to carry this /32 to every other fabric node, and not only a summary.
+vlan 1021 ## The VLAN for A’s pool. ISE names it at login.
+interface Vlan1021
+ mac-address 0000.0c9f.f821 ## The same MAC address on every edge. Together with the next address, this is the anycast gateway.
+ vrf forwarding CAMPUS ## Puts the pool into the virtual network. Set this before the IP address, because it erases one that is there.
+ ip address 10.2.10.1 255.255.255.0 ## The same address on every edge too.
+ ip helper-address 10.0.99.10 ## The DHCP server, outside the fabric.
+ no ip redirects ## Neighbors in the subnet may be behind another edge, so a redirect would be wrong.
+ no lisp mobility liveness test ##! Doesn’t probe devices to see whether they are still there.
+ lisp mobility CAMPUS_USERS ##! Each device seen here is registered as a /32. The name points to the dynamic-eid block below.
+router lisp ##! One process for all virtual networks.
+ locator-table default ##! The locators are in the global routing table, the underlay.
+ locator-set E1_RLOC ##! The address that others send tunnels to.
+  IPv4-interface Loopback0 priority 10 weight 10 ##! Lowest priority first. 255 would mean don’t use.
+  exit-locator-set ##! Leaves the block.
+ locator default-set E1_RLOC ##! Used wherever no other set is named.
+ service ipv4 ## Settings for all layer 3 instances.
+  encapsulation vxlan ##! VXLAN and not LISP’s own data format. Only VXLAN has room for a tag.
+  itr map-resolver 10.255.2.21 ##! Whom to ask: CP1. Add a line for the second control plane node.
+  etr map-server 10.255.2.21 key Example-lisp-key ##! Where to register, and the key that signs it. A wrong key here gives you the fault from the first figure.
+  etr map-server 10.255.2.21 proxy-reply ##! CP1 may answer for this edge. Without it, each question is passed on to the edge that registered.
+  etr ##! Registers devices and accepts tunnels.
+  sgt ##! Uses the group tag in the VXLAN header.
+  proxy-itr 10.255.2.1 ##! Asks and builds tunnels, with this edge’s own locator as the source.
+  exit-service-ipv4 ##! Leaves the block.
+ instance-id 4099 ##! The number of the virtual network, also used as the VNI. It has to be the same on every node.
+  dynamic-eid CAMPUS_USERS ##! The block that the VLAN interface points to.
+   database-mapping 10.2.10.0/24 locator-set E1_RLOC ##! Devices in this pool may be registered from here.
+   exit-dynamic-eid ##! Leaves the block.
+  service ipv4 ## The routed part of this virtual network.
+   eid-table vrf CAMPUS ##! Ties the instance to the VRF.
+   map-cache 0.0.0.0/0 map-request ##! For any address without an entry, ask. This is the first line of the map cache in the figure.
+   exit-service-ipv4 ##! Leaves the block.
+note: The control plane node has the other half: a site with the same key, an eid-record line for each instance and pool with accept-more-specifics, and the words map-server and map-resolver under service ipv4. A pool without an eid-record is refused there.
+note: For traffic inside a subnet, each VLAN also gets a layer 2 instance with its MAC addresses. Those numbers usually start at 8188.
+verify: show lisp session ## One session to each control plane node, state Up. If it is down, check the loopback routes first.
+verify: show lisp instance-id 4099 ipv4 database ## The devices that this edge has registered. A device that isn’t here isn’t seen on the port.
+verify: show lisp instance-id 4099 ipv4 map-cache ## The answers this edge has, as in the figures.
+verify: show lisp site ## On the control plane node. Up says yes, and Who Last Registered names the edge.
+== junos none: Junos builds campus fabrics with EVPN and VXLAN, so there is no LISP edge to configure. The chapter “VXLAN and EVPN” shows a leaf. Juniper Mist takes the part of Catalyst Center. The gateway on every switch, the VRF for each network and the tunnels are the same ideas with different names.
+== eos none: Arista’s campus fabrics also use EVPN and VXLAN, and CloudVision takes the part of Catalyst Center. The chapter “VXLAN and EVPN” shows the leaf. A host is announced by BGP and not looked up on demand, so there is no map cache to check.

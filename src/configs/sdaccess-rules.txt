@@ -1,0 +1,19 @@
+title: Group tags and rules on one switch
+intro: ISE normally sends all of this. Typed by hand, it shows the parts, and it is a good way to test a rule on a bench. This is E2 from the third figure, with the printer on port 1.
+== ios
+interface TenGigabitEthernet1/1/1
+ no cts role-based enforcement ## On links between switches. The underlay’s own packets have no group, and a default that denies would cut the switch off.
+ip access-list role-based PRINT_ONLY ## An ACL without addresses. The matrix says between whom it applies.
+ permit tcp dst eq 9100 ##! Printing.
+ deny ip ##! Everything else. The end of a role-based ACL should always say what you mean.
+cts role-based sgt-map vrf CAMPUS 10.2.30.15 sgt 40 ##! Gives an address a tag by hand. With 802.1X or MAB, the tag comes with the login instead.
+cts role-based permissions from 20 to 40 PRINT_ONLY ##! One cell of the matrix: employees to printers. The replies need the cell from 40 to 20, which is empty here and permits.
+cts role-based permissions default permit ip ##! The empty cells. This is the usual starting point, and the reason why a missing tag lets traffic through.
+cts role-based enforcement ##! Applies the rules to routed traffic. Without this line, the switch knows them and does nothing.
+cts role-based enforcement vlan-list 1023 ##! Applies them inside the VLAN too. This is easy to forget, and then two devices in one subnet can always talk.
+note: Rules from ISE take precedence over rules typed here for the same pair.
+verify: show cts role-based permissions ## The cells this switch holds. With ISE, only those for groups that are attached here.
+verify: show cts role-based sgt-map vrf CAMPUS all ## Which address has which tag, and where it came from: CLI, LOCAL for a login, or SXP.
+verify: show cts role-based counters ## Packets permitted and denied for each pair. Send the traffic again and see which line moves.
+== junos none: Juniper’s name is group-based policy, GBP. It uses the same tag in the VXLAN header, on EVPN fabrics and on certain EX and QFX switches. The tag comes from RADIUS or from a filter that matches ports, VLANs or addresses, and a firewall filter with a source and a destination tag makes the decision. In Mist, you draw the matrix in the browser.
+== eos none: Arista’s name is MSS-Group. Groups are defined by address prefixes, a policy says what may pass between them, and CloudVision usually manages both. It needs a license and a switch that supports it.
