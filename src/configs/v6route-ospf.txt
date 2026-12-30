@@ -1,0 +1,88 @@
+title: OSPFv3 for both families, with a static backup
+intro: This is R1 from the last figure. One OSPFv3 process carries IPv4 and IPv6. Each family still has its own neighbors and database, so check both. The static route shows a link-local next hop. It is a floating default toward R3.
+== ios
+ipv6 unicast-routing ## Off by default. Without it the router is an IPv6 host, and no IPv6 routing protocol starts.
+interface Loopback0
+ ip address 10.255.0.1 255.255.255.255 ## The IPv4 loopback.
+ ipv6 address 2001:db8:ffff::1/128 ## The IPv6 loopback, a /128.
+ ospfv3 1 ipv4 area 0 ## Advertises the IPv4 address.
+ ospfv3 1 ipv6 area 0 ## Advertises the IPv6 address. Every interface needs one line per family.
+interface GigabitEthernet0/1
+ ip address 10.0.12.1 255.255.255.0 ## The link to R2.
+ ipv6 address fe80::1 link-local ## Typed by hand, so that next hops in the routing table can be recognized. The automatic one is built from the MAC address.
+ ipv6 address 2001:db8:12::1/64 ## Not needed by OSPFv3. It makes traceroute and monitoring readable.
+ ospfv3 1 ipv4 area 0 ## The IPv4 family still talks over IPv6, so this interface needs a link-local address as well.
+ ospfv3 1 ipv6 area 0 ## The line that gets forgotten. The IPv4 neighbor stays up without it.
+ ospfv3 network point-to-point ## No DR on a link with two routers. Set it on both ends.
+interface GigabitEthernet0/2
+ ip address 10.0.13.1 255.255.255.0 ## The link to R3.
+ ipv6 address fe80::1 link-local ## The same address on two links is fine, because it only means something on its own link.
+ ipv6 address 2001:db8:13::1/64 ## The address of this link.
+ ospfv3 1 ipv4 area 0 ## IPv4 on the backup link.
+ ospfv3 1 ipv6 area 0 ## IPv6 on the backup link.
+ ospfv3 network point-to-point ## No DR here either.
+ipv6 route ::/0 GigabitEthernet0/2 FE80::3 200 ## A link-local next hop needs the interface in front of it. 200 is the distance, so any default route from OSPF wins.
+router ospfv3 1
+ router-id 10.255.0.1 ## 32 bits, written like an IPv4 address. On a router without any IPv4 address, OSPFv3 can’t start until you type one.
+ address-family ipv6 unicast ## Turns the IPv6 half on. Settings such as summaries and redistribution go under it and count for this family only.
+ address-family ipv4 unicast ## The IPv4 half. Whatever you typed under the other family has to be typed here again.
+note: The older form, ipv6 router ospf 1 with ipv6 ospf 1 area 0 on the interface, carries IPv6 only and is common beside OSPFv2.
+verify: show ospfv3 neighbor ## Two lists, one for each family. Expect R2 and R3 in both. This is where a missing family shows.
+verify: show ipv6 route ospf ## Next hops starting with FE80 and an interface name.
+verify: show ospfv3 database ## The router LSAs have no prefixes. Look for them under intra area prefix.
+== junos
+set interfaces lo0 unit 0 family inet address 10.255.0.1/32 ## The IPv4 loopback.
+set interfaces lo0 unit 0 family inet6 address 2001:db8:ffff::1/128 ## The IPv6 loopback.
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.1/24 ## The link to R2.
+set interfaces ge-0/0/1 unit 0 family inet6 address fe80::1/64 ## A link-local address that you can recognize. Without this line Junos makes one.
+set interfaces ge-0/0/1 unit 0 family inet6 address 2001:db8:12::1/64 ## Family inet6 is what turns IPv6 on. There is no global switch.
+set interfaces ge-0/0/2 unit 0 family inet address 10.0.13.1/24 ## The link to R3.
+set interfaces ge-0/0/2 unit 0 family inet6 address fe80::1/64 ## The same address on another link is fine.
+set interfaces ge-0/0/2 unit 0 family inet6 address 2001:db8:13::1/64 ## The address of this link.
+set routing-options router-id 10.255.0.1 ## Still 32 bits.
+set protocols ospf3 area 0.0.0.0 interface lo0.0 passive ## IPv6 unicast is what plain ospf3 carries.
+set protocols ospf3 area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p ## No DR on this link.
+set protocols ospf3 area 0.0.0.0 interface ge-0/0/2.0 interface-type p2p ## No DR here either.
+set protocols ospf3 realm ipv4-unicast area 0.0.0.0 interface lo0.0 passive ##! Junos calls the other family a realm. It has neighbors and a database of its own.
+set protocols ospf3 realm ipv4-unicast area 0.0.0.0 interface ge-0/0/1.0 interface-type p2p ##! IPv4 on the link to R2. Every interface has to be listed again.
+set protocols ospf3 realm ipv4-unicast area 0.0.0.0 interface ge-0/0/2.0 interface-type p2p ##! IPv4 on the link to R3.
+set routing-options rib inet6.0 static route ::/0 qualified-next-hop fe80::3 interface ge-0/0/2.0 ##! A link-local next hop needs its interface. IPv6 static routes live under rib inet6.0.
+set routing-options rib inet6.0 static route ::/0 preference 200 ## The default for static routes is 5, which would beat OSPF.
+verify: show ospf3 neighbor ## The IPv6 neighbors.
+verify: show ospf3 neighbor realm ipv4-unicast ## The IPv4 neighbors. Compare the two lists.
+verify: show route table inet6.0 protocol ospf3 ## IPv6 routes with fe80 next hops and an interface.
+== eos
+ip routing ## IPv4 routing is off by default.
+ipv6 unicast-routing ## So is IPv6 routing. They are two separate lines.
+interface Loopback0
+   ip address 10.255.0.1/32 ## The IPv4 loopback.
+   ipv6 address 2001:db8:ffff::1/128 ## The IPv6 loopback.
+   ip ospf area 0.0.0.0 ## OSPFv2, for IPv4.
+   ipv6 ospf 1 area 0.0.0.0 ## OSPFv3, for IPv6.
+interface Ethernet1
+   no switchport ## A routed port, the link to R2.
+   ip address 10.0.12.1/24 ## IPv4 on the link.
+   ipv6 address 2001:db8:12::1/64 ## This also gives the port a link-local address, built from its MAC address.
+   ip ospf area 0.0.0.0 ## OSPFv2.
+   ip ospf network point-to-point ## No DR, in OSPFv2.
+   ipv6 ospf 1 area 0.0.0.0 ## OSPFv3. The line that gets forgotten.
+   ipv6 ospf network point-to-point ## No DR, in OSPFv3. The two protocols share no settings.
+interface Ethernet2
+   no switchport ## A routed port, the link to R3.
+   ip address 10.0.13.1/24 ## IPv4 on the link.
+   ipv6 address 2001:db8:13::1/64 ## IPv6 on the link.
+   ip ospf area 0.0.0.0 ## OSPFv2.
+   ip ospf network point-to-point ## No DR, in OSPFv2.
+   ipv6 ospf 1 area 0.0.0.0 ## OSPFv3.
+   ipv6 ospf network point-to-point ## No DR, in OSPFv3.
+router ospf 1
+   router-id 10.255.0.1 ## For OSPFv2.
+   passive-interface Loopback0 ## For OSPFv2.
+ipv6 router ospf 1 ## A second process, with settings of its own.
+   router-id 10.255.0.1 ## For OSPFv3. The same number is fine, because the two protocols never compare them.
+   passive-interface Loopback0 ## For OSPFv3.
+ipv6 route ::/0 Ethernet2 fe80::3 200 ## Interface, link-local next hop, distance.
+note: This example runs OSPFv2 beside OSPFv3, the most common arrangement in the field. EOS can also carry both families in OSPFv3. Look up the form for your release.
+verify: show ip ospf neighbor ## The IPv4 neighbors.
+verify: show ipv6 ospf neighbor ## The IPv6 neighbors. Compare the two lists, link by link.
+verify: show ipv6 route ospf ## IPv6 routes with fe80 next hops and an interface.

@@ -1,0 +1,100 @@
+title: IPv6 routes in BGP, with a next hop that works
+intro: This is R2 from the BGP figure, AS 65002. R1 is the eBGP neighbor in AS 65001 and R3 the iBGP neighbor. The IPv4 half is there because the mistake is to copy only that. OSPF already carries the loopbacks in both families.
+== ios
+ipv6 unicast-routing ## Off by default.
+interface Loopback0
+ ip address 10.255.0.2 255.255.255.255 ## The address of the IPv4 session with R3.
+ ipv6 address 2001:db8:ffff::2/128 ## The address of the IPv6 session with R3, and the next hop that R3 gets.
+interface GigabitEthernet0/1
+ ip address 10.0.12.2 255.255.255.0 ## The link to R1.
+ ipv6 address 2001:db8:12::2/64 ## A global address is needed here, because it goes into the UPDATE as the next hop.
+ipv6 prefix-list OURS6 seq 5 permit 2001:db8:3::/48 ## What this AS announces.
+route-map TO-R1-V6 permit 10
+ match ipv6 address prefix-list OURS6 ## Everything else stays home.
+ set ipv6 next-hop 2001:db8:12::2 ## Replaces ::FFFF:10.0.12.2, which IOS makes up from the address of the IPv4 session.
+ipv6 route 2001:db8:3::/48 Null0 ## Gives the network statement an exact match. More specific routes carry the traffic.
+router bgp 65002
+ bgp router-id 10.255.0.2 ## 32 bits, also in a network with IPv6 only.
+ no bgp default ipv4-unicast ## Otherwise IOS turns on IPv4 for every neighbor, also for one that you typed as an IPv6 address.
+ neighbor 10.0.12.1 remote-as 65001 ## One IPv4 session with R1, for both families.
+ neighbor 10.255.0.3 remote-as 65002 ## IPv4 session with R3.
+ neighbor 10.255.0.3 update-source Loopback0 ## The session survives a failed link.
+ neighbor 2001:db8:ffff::3 remote-as 65002 ## IPv6 session with R3.
+ neighbor 2001:db8:ffff::3 update-source Loopback0 ## The same, for IPv6.
+ address-family ipv4
+  neighbor 10.0.12.1 activate ## IPv4 with R1.
+  neighbor 10.255.0.3 activate ## IPv4 with R3.
+  neighbor 10.255.0.3 next-hop-self ## R3 has no route to the link between R1 and R2.
+ address-family ipv6
+  neighbor 10.0.12.1 activate ## Without this, the session is up and carries IPv4 only.
+  neighbor 10.0.12.1 route-map TO-R1-V6 out ## Belongs in this family. Typed outside it, it applies to IPv4.
+  neighbor 2001:db8:ffff::3 activate ## IPv6 with R3.
+  neighbor 2001:db8:ffff::3 next-hop-self ## Needed once more. The line in the IPv4 family does nothing for IPv6.
+  network 2001:db8:3::/48 ## This AS’s own prefix.
+note: Activating a family needs a new session, because families are agreed in the OPEN. IOS resets the session by itself when you type activate, so plan it like any other reset.
+note: R1 needs a route map of its own. Each router sets the next hop of what it sends.
+verify: show bgp ipv6 unicast summary ## Does R1 appear here at all? If not, the family isn’t active. show ip bgp summary would never tell you.
+verify: show bgp ipv6 unicast 2001:db8:9::/48 ## The next hop, and whether it says inaccessible.
+verify: show ipv6 route 2001:db8:9::/48 ## On R3: via 2001:DB8:FFFF::2.
+== junos
+set interfaces lo0 unit 0 family inet address 10.255.0.2/32 ## The address of the IPv4 session with R3.
+set interfaces lo0 unit 0 family inet6 address 2001:db8:ffff::2/128 ## The address of the IPv6 session with R3.
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.12.2/24 ## The link to R1.
+set interfaces ge-0/0/1 unit 0 family inet6 address 2001:db8:12::2/64 ## The address of the IPv6 session with R1.
+set routing-options router-id 10.255.0.2 ## Still 32 bits.
+set routing-options autonomous-system 65002 ## R2’s own AS.
+set routing-options rib inet6.0 static route 2001:db8:3::/48 discard ## The prefix that this AS announces.
+set policy-options policy-statement OURS6 term 1 from route-filter 2001:db8:3::/48 exact ## Only this prefix.
+set policy-options policy-statement OURS6 term 1 then accept ## Announce it.
+set policy-options policy-statement OURS6 term 2 then reject ## And nothing else.
+set policy-options policy-statement NHS term 1 from protocol bgp ## Routes from R1.
+set policy-options policy-statement NHS term 1 then next-hop self ## Junos sets the next hop in a policy. The same policy works for both families.
+set protocols bgp group R1-V4 type external ## IPv4 session with R1.
+set protocols bgp group R1-V4 neighbor 10.0.12.1 peer-as 65001 ## Carries IPv4 unicast by default.
+set protocols bgp group R1-V6 type external ## A second session, over IPv6.
+set protocols bgp group R1-V6 family inet6 unicast ## The default for a neighbor with an IPv6 address. Written out for the reader.
+set protocols bgp group R1-V6 export OURS6 ## Announce our prefix.
+set protocols bgp group R1-V6 neighbor 2001:db8:12::1 peer-as 65001 ## The next hop comes from this session, so it is right without a policy.
+set protocols bgp group R3-V4 type internal ## IPv4 session with R3.
+set protocols bgp group R3-V4 local-address 10.255.0.2 ## The loopback.
+set protocols bgp group R3-V4 export NHS ## R3 can’t reach the link to R1.
+set protocols bgp group R3-V4 neighbor 10.255.0.3 ## R3.
+set protocols bgp group R3-V6 type internal ## IPv6 session with R3.
+set protocols bgp group R3-V6 local-address 2001:db8:ffff::2 ## The IPv6 loopback.
+set protocols bgp group R3-V6 export NHS ## Per group, so it is needed here again.
+set protocols bgp group R3-V6 neighbor 2001:db8:ffff::3 ## R3, over IPv6.
+note: Junos can carry IPv6 over the IPv4 session, too, with family inet6 unicast in its group. It then uses ::ffff:10.0.12.2 as the next hop and needs a route to such addresses. A separate session over IPv6 avoids the question.
+verify: show bgp summary ## One line per session, with a count for inet.0 or inet6.0 below it.
+verify: show route table inet6.0 protocol bgp ## The routes that are in use.
+verify: show route table inet6.0 hidden ## A route whose next hop can’t be resolved is here, and in no other output.
+== eos
+ip routing ## Off by default.
+ipv6 unicast-routing ## Off by default, and separate.
+interface Loopback0
+   ip address 10.255.0.2/32 ## The address of the IPv4 session with R3.
+   ipv6 address 2001:db8:ffff::2/128 ## The address of the IPv6 session with R3.
+interface Ethernet1
+   no switchport ## A routed port.
+   ip address 10.0.12.2/24 ## The link to R1.
+   ipv6 address 2001:db8:12::2/64 ## The IPv6 next hop for R1.
+ipv6 route 2001:db8:3::/48 Null0 ## An exact match for the network statement.
+router bgp 65002
+   router-id 10.255.0.2 ## Still 32 bits.
+   neighbor 10.0.12.1 remote-as 65001 ## One IPv4 session with R1, for both families.
+   neighbor 10.255.0.3 remote-as 65002 ## IPv4 session with R3.
+   neighbor 10.255.0.3 update-source Loopback0 ## From the loopback.
+   neighbor 2001:db8:ffff::3 remote-as 65002 ## IPv6 session with R3.
+   neighbor 2001:db8:ffff::3 update-source Loopback0 ## The same, for IPv6.
+   address-family ipv4
+      neighbor 10.0.12.1 activate ## IPv4 with R1.
+      neighbor 10.255.0.3 activate ## IPv4 with R3.
+      neighbor 10.255.0.3 next-hop-self ## For IPv4 only.
+   address-family ipv6
+      neighbor 10.0.12.1 activate ## IPv6 is never active by default.
+      neighbor 2001:db8:ffff::3 activate ## IPv6 with R3.
+      neighbor 2001:db8:ffff::3 next-hop-self ## Needed once more.
+      network 2001:db8:3::/48 ## This AS’s own prefix.
+note: EOS puts the IPv6 address of the interface into the UPDATE by itself, so no route map is needed on this side. The ipv6-bgp lab below shows it.
+verify: show bgp ipv6 unicast summary ## Is each neighbor listed, and how many prefixes came in?
+verify: show bgp ipv6 unicast 2001:db8:9::/48 ## The next hop must be an address that R2 can reach.
+verify: show ipv6 route bgp ## The routes that made it into the table.

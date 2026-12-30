@@ -1,0 +1,47 @@
+title: Turn on NETCONF and RESTCONF
+intro: Scripts log in as “ops” from 10.0.9.10. The password is invented. The device already has an SSH host key, as in the chapter on device security.
+== ios
+aaa new-model ## NETCONF and RESTCONF ask AAA who may log in.
+aaa authentication login default local ## Local users here. With a TACACS+ or RADIUS server, name its group first.
+aaa authorization exec default local ## Easy to forget. It hands over the privilege level, and without level 15 the login works and the requests are refused.
+username ops privilege 15 algorithm-type scrypt secret Rest-4me ##! An account for scripts, not for people. The records then show who did what.
+netconf-yang ##! NETCONF over SSH on port 830. It takes a minute or more until the processes behind it are up.
+netconf-yang feature candidate-datastore ##! Adds the candidate and the confirmed commit. Without it, edits go straight to running. Changing this restarts NETCONF and RESTCONF.
+ip http secure-server ## RESTCONF needs the HTTPS server.
+no ip http server ## The one without encryption, which would show the password.
+restconf ##! RESTCONF on port 443, below /restconf.
+note: The line “netconf” without “-yang” is an older feature that has nothing to do with YANG models. It is the classic wrong answer in an exam.
+note: Neither interface saves by itself. Send the operation cisco-ia:save-config when you are sure, or the change is gone after a reload.
+note: Limit who can reach ports 443 and 830. Newer releases document an access list for each service, but not every platform has the command. A control plane policy is the other way.
+verify: show platform software yang-management process ## Every process should say Running. Look here first when port 830 refuses connections.
+verify: show netconf-yang sessions ## Who is connected, and who holds a global lock.
+verify: show netconf-yang statistics ## Counters for sessions, bad hellos and rpc-errors.
+== junos
+set system login user ops class super-user ## The account for scripts. A class of its own with fewer rights is better.
+set system login user ops authentication ssh-ed25519 "ssh-ed25519 AAAAinventedKey ops@nms" ## A script can log in with a key and needs no password.
+set system services netconf ssh ## NETCONF on port 830. The candidate and the confirmed commit are there without another line, because the command line works the same way.
+set system services netconf rfc-compliant ## Makes replies follow the standard more closely. Turn it on before you write programs, not after, because answers change.
+note: Junos has no RESTCONF. Its REST API, under system services rest, runs Junos operations through HTTP. It has other URLs and no YANG paths.
+note: The candidate is shared between NETCONF and people who type “configure”. Lock it, or their half-finished edits go out with your commit. For people, “configure exclusive” sets the same lock.
+note: Any command shows its XML if you add “| display xml rpc”. That is the fastest way to learn what to send.
+verify: show system connections | match 830 ## A line with LISTEN.
+verify: show system users ## Open sessions, NETCONF ones included.
+verify: show system commit ## The last commits, with user and method. Look for netconf.
+== eos
+username ops privilege 15 role network-admin secret Rest-4me ##! The account for scripts.
+management api netconf ##! NETCONF.
+   transport ssh default ##! The last word is only a name. Port 830, in the default VRF.
+management security ##! Where certificates are used.
+   ssl profile API ##! A name for a certificate and its key.
+      certificate api.crt key api.key ##! Make them first with “security pki certificate generate self-signed”, or load real ones.
+management api restconf ##! RESTCONF.
+   transport https default ##! Again only a name. The port is 6020, not 443.
+      ssl profile API ##! RESTCONF doesn’t start without a certificate.
+management api http-commands ## eAPI, Arista’s own interface: commands in, JSON out. The labs use it.
+   protocol https ## Port 443. This is the default.
+   no shutdown ## eAPI is off until you enter this.
+note: The default access list for the control plane doesn’t let port 6020 in. The service runs, the port times out, and the configuration looks right. Permit the port, or use another one that is permitted.
+note: EOS uses OpenConfig models. The path to an interface is openconfig-interfaces:interfaces/interface=Ethernet1, and the settings are below “config”.
+verify: show management api netconf ## Enabled, with the port and the VRF.
+verify: show management api restconf ## The same, and the SSL profile.
+verify: show management api http-commands ## Which protocols run, the URLs, and the number of requests.

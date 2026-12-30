@@ -1,0 +1,211 @@
+<!--{"plane": "ctl", "title": "Network APIs: YANG, NETCONF, RESTCONF and gNMI", "short": "Network APIs: YANG, NETCONF, RESTCONF, gNMI", "blurb": "How a program reads and changes one device: a model instead of a screen, a code instead of a guess, a draft that takes itself back, and updates that nobody has to ask for.", "lead": "A command line is made for people. It tells a program neither what it understood nor whether it worked. These interfaces do.", "leaves": "R1 has a small part of one YANG model and answers as the standards say. Real devices check in another order, choose other error tags for some mistakes, and differ in which parts of a model they have. TCP acknowledgments, the TLS and SSH handshakes, and the gRPC headers aren’t drawn. The encrypted bytes are filler with the right length. The RESTCONF and NETCONF messages follow the standard modules, and the gNMI messages follow the published .proto file. In the NETCONF figure, the candidate is a fresh copy of running after a rollback, and Bob’s last commit isn’t drawn in full. In the telemetry figure, the timers of M and R1 are chosen for the example. Device output imitates IOS XE and hasn’t been compared with a device.", "scripts": ["monitoring", "monitoring-packets", "apis", "apis-packets", "figs/apis-rest", "figs/apis-commit", "figs/apis-stream"]}-->
+<section id="apis-yang" data-nav="YANG"><h2>Read the data, not the screen</h2>
+<p>A program that logs in over SSH and reads the output of show commands is called a screen scraper. It works until something moves. A new release adds a column. A long interface name is cut off. A command fails, and the text that says so looks like any other text. The program doesn’t notice, and carries on with the wrong value.</p>
+<p style="margin-top:14px">The way out is an agreement about the data, made in advance. YANG is the language for such agreements. A YANG module says which settings exist, what type each has, and how they nest. NETCONF, RESTCONF and gNMI are three ways to carry data that follows a module.</p>
+<div class="two" style="margin-top:18px"><div><h3>The model, shortened</h3><pre tabindex="0" aria-label="Part of a YANG module">module ietf-interfaces {
+  container interfaces {
+    list interface {
+      key "name";
+      leaf name        { type string; }
+      leaf description { type string; }
+      leaf type        { mandatory true; … }
+      leaf enabled     { type boolean;
+                         default "true"; }
+    }
+  }
+  container interfaces-state {
+    config false;
+    list interface { … }
+  }
+}</pre></div>
+<dl><dt>container</dt><dd>A folder. It has no value of its own.</dd>
+<dt>list and key</dt><dd>Several entries of the same shape. The key tells them apart, and no two may share it.</dd>
+<dt>leaf</dt><dd>One value with a type. R1 refuses “maybe” for a boolean before anything changes.</dd>
+<dt>config false</dt><dd>State that you can read and never write, such as counters and whether the link is really up. Configured and real are two different questions, and a script that checks only the first has checked its own homework.</dd></dl></div>
+<h3 style="margin-top:22px">The same entry twice</h3>
+<div class="two"><div><pre tabindex="0" aria-label="An interface in JSON">{"ietf-interfaces:interface":[{
+  "name":"GigabitEthernet0/0/1",
+  "type":"iana-if-type:ethernetCsmacd",
+  "enabled":true
+}]}</pre><p style="margin-top:10px">JSON puts the module’s name in front where the module changes. Numbers and booleans have no quotes. The largest counters, with 64 bits, are strings, because many programs would round them.</p></div>
+<div><pre tabindex="0" aria-label="The same interface in XML">&lt;interface xmlns="urn:ietf:params:
+    xml:ns:yang:ietf-interfaces"&gt;
+  &lt;name&gt;GigabitEthernet0/0/1&lt;/name&gt;
+  &lt;type xmlns:t="…"&gt;t:ethernetCsmacd&lt;/type&gt;
+  &lt;enabled&gt;true&lt;/enabled&gt;
+&lt;/interface&gt;</pre><p style="margin-top:10px">XML uses a namespace instead. A missing or wrong namespace is the most common reason for an empty answer: the filter is well formed, and nothing matches it.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>IETF modules</dt><dd>Standard and small. They cover interfaces, addresses and simple routing.</dd>
+<dt>OpenConfig</dt><dd>Written by large operators and used by many vendors. Each part has a config branch and a state branch side by side.</dd></dl>
+<dl><dt>Native modules</dt><dd>One vendor’s complete set, such as Cisco-IOS-XE-native. Everything is in there, and nothing works on another vendor’s device.</dd>
+<dt>Deviations</dt><dd>A vendor’s list of what it leaves out of a standard module. Read them before you promise that one script fits all.</dd></dl></div>
+<div class="check"><h3>A script reads “enabled” from ietf-interfaces, gets true, and reports the link as up. Users say that it is down. What is wrong?</h3><div>
+<button type="button" data-why="The API returned what the datastore holds. The value is correct, and it answers a different question.">The API returned old data</button>
+<button type="button" data-ok data-why="“enabled” is what somebody configured, the model’s word for no shutdown. Whether the link works is oper-status, in the state branch.">It read the configuration, not the state</button>
+<button type="button" data-why="Both carry the same value. The format doesn’t change what a leaf means.">It should use XML instead of JSON</button></div><output></output></div>
+</section>
+<section id="apis-restconf" data-nav="RESTCONF"><h2>RESTCONF: the code tells you which check failed</h2>
+<p>RESTCONF puts the model into HTTPS. The URL is the path through the model, and the HTTP method says what to do there. Every request stands alone.</p><figure aria-labelledby="apis-rest-t">
+  <div class="fighead" id="apis-rest-set"><h3 id="apis-rest-t">Send one request <small>Figure [[fig:apis-rest]]. PUT, PATCH and POST carry the same body, with a name, a description and a type. Compare what each leaves behind, then break the request. Click a check to see what it refuses.</small></h3>
+<fieldset><legend>Method</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-rest-method" id="apis-rest-method0" value="GET"><span>GET</span></label>
+<label><input type="radio" name="apis-rest-method" id="apis-rest-method1" value="POST"><span>POST</span></label>
+<label><input type="radio" name="apis-rest-method" id="apis-rest-method2" value="PUT" checked><span>PUT</span></label>
+<label><input type="radio" name="apis-rest-method" id="apis-rest-method3" value="PATCH"><span>PATCH</span></label>
+<label><input type="radio" name="apis-rest-method" id="apis-rest-method4" value="DELETE"><span>DELETE</span></label>
+</div></fieldset><fieldset><legend>Interface</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-rest-target" id="apis-rest-target0" value="port" checked><span>Gi0/0/1, exists</span></label>
+<label><input type="radio" name="apis-rest-target" id="apis-rest-target1" value="loop"><span>Loopback7, doesn’t</span></label>
+</div></fieldset><fieldset><legend>What is wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-rest-fault" id="apis-rest-fault0" value="none" checked><span>Nothing</span></label>
+<label><input type="radio" name="apis-rest-fault" id="apis-rest-fault1" value="pass"><span>Password</span></label>
+<label><input type="radio" name="apis-rest-fault" id="apis-rest-fault2" value="ctype"><span>Content-Type</span></label>
+<label><input type="radio" name="apis-rest-fault" id="apis-rest-fault3" value="slash"><span>Slash not encoded</span></label>
+<label><input type="radio" name="apis-rest-fault" id="apis-rest-fault4" value="typo"><span>Misspelled leaf</span></label>
+<label><input type="radio" name="apis-rest-fault" id="apis-rest-fault5" value="reader"><span>Read-only user</span></label>
+</div></fieldset><fieldset><legend>Format</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-rest-fmt" id="apis-rest-fmt0" value="json" checked><span>JSON</span></label>
+<label><input type="radio" name="apis-rest-fmt" id="apis-rest-fmt1" value="xml"><span>XML</span></label>
+</div></fieldset><fieldset><legend>Packets</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-rest-view" id="apis-rest-view0" value="open" checked><span>Opened</span></label>
+<label><input type="radio" name="apis-rest-view" id="apis-rest-view1" value="sent"><span>As sent</span></label>
+</div></fieldset></div>
+  <div class="body" id="apis-rest"></div>
+  <figcaption>M is 10.0.9.10, and R1 is 10.0.0.1. The boxes are steps inside R1, not devices, and a solid bar marks the one that refuses. The number below a box is the code that comes from there. The order is a plausible one. A device may check in another order, and then a request with two mistakes gets another code. “Opened” shows what the two ends see.</figcaption>
+</figure>
+<div class="scroll" tabindex="0" role="region" aria-label="Methods" style="margin-top:18px"><table><thead><tr><th scope="col">Method</th><th scope="col">If the entry exists</th><th scope="col">If it doesn’t</th><th scope="col">Sent twice</th><th scope="col">NETCONF operation</th></tr></thead><tbody>
+<tr><th scope="row">GET</th><td>200, with the data</td><td>404</td><td>The same</td><td>get, get-config</td></tr>
+<tr><th scope="row">POST</th><td>409</td><td>201, created</td><td>409 the second time</td><td>create</td></tr>
+<tr><th scope="row">PUT</th><td>204, replaced</td><td>201, created</td><td>The same result</td><td>replace</td></tr>
+<tr><th scope="row">PATCH</th><td>204 or 200, merged</td><td>404, or another 4xx code</td><td>The same result</td><td>merge, but merge also creates</td></tr>
+<tr><th scope="row">DELETE</th><td>204, gone</td><td>404</td><td>404 the second time</td><td>delete</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p>PUT on an existing interface is the expensive mistake. You want to change a description. You send the description. R1 makes the entry look like your body, and your body has no IP address. The answer is 204, a success. Use PATCH to change something, and PUT only when you know the whole entry and mean it. The higher in the tree you aim a PUT, the more it can remove.</p></div><div><p>The slash is the most common one. Interface names contain slashes, and in a URL a slash starts the next part. Write <code>interface=GigabitEthernet0%2F0%2F1</code>. It is easy to miss in a test, because Loopback0 and Vlan10 work without it.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>2xx</dt><dd>It worked. That is about the request, not about the network. Read the state afterward.</dd>
+<dt>4xx</dt><dd>Your request is wrong. Repeating it won’t help, so a script should stop and show the error-tag. The exception is a 409 with the tag in-use or lock-denied: somebody has a lock, so try again later.</dd>
+<dt>5xx</dt><dd>The device has a problem. Try again later, a few times and with growing pauses.</dd>
+<dt>No answer at all</dt><dd>The change may have been made and only the reply lost. Read before you repeat. PUT and DELETE are safe to repeat, and POST isn’t.</dd></dl>
+<dl><dt>401 or 403</dt><dd>401: R1 doesn’t know you. 403: it does, and says no. On IOS XE, a user below privilege level 15 ends up here, and often the missing piece is exec authorization in AAA.</dd>
+<dt>404</dt><dd>It has two meanings: the path is wrong, or the entry isn’t there. Ask for the list without a key to tell them apart.</dd>
+<dt>415 or 406</dt><dd>415: your body has the wrong Content-Type. 406: R1 can’t deliver the format in Accept.</dd>
+<dt>A changed value under your feet</dt><dd>Two programs read, both decide, both write, and the later one wins. If the device sends an ETag, return it in an If-Match header. If somebody was faster, you get 412 instead of a silent overwrite.</dd></dl></div>
+<h3 style="margin-top:22px">Try it from a shell or a program</h3>
+<div class="two"><div><pre tabindex="0" aria-label="A curl command">curl -i -u ops -X PATCH \
+ -H 'Content-Type: application/yang-data+json' \
+ -d '{"ietf-interfaces:interface":[{
+   "name":"GigabitEthernet0/0/1",
+   "description":"To branch 12"}]}' \
+ https://10.0.0.1/restconf/data/\
+ietf-interfaces:interfaces/\
+interface=GigabitEthernet0%2F0%2F1</pre></div>
+<div><pre tabindex="0" aria-label="A Python program">from urllib.parse import quote
+import requests
+
+NAME = "GigabitEthernet0/0/1"
+URL = ("https://10.0.0.1/restconf/data/"
+       "ietf-interfaces:interfaces/interface="
+       + quote(NAME, safe=""))
+TYPE = "application/yang-data+json"
+body = {"ietf-interfaces:interface": [
+    {"name": NAME, "description": "To branch 12"}]}
+
+r = requests.patch(URL, json=body, timeout=10,
+    auth=("ops", "Rest-4me"), verify="ca.pem",
+    headers={"Content-Type": TYPE, "Accept": TYPE})
+if not r.ok:
+    raise SystemExit(f"{r.status_code} {r.text}")</pre></div></div>
+<p style="margin-top:12px">Both were run against a small test server that answers like the model in the figure, not against a router. Two details matter. <code>quote</code> with an empty <code>safe</code> encodes the slashes. <code>verify</code> checks the certificate. Many examples switch that off, and then your program gives its password to whoever answers.</p>
+<div class="check"><h3>A script sends PUT to an interface with only its name, type and a new description. It gets 204. A minute later, a site is offline. Why?</h3><div>
+<button type="button" data-why="204 means that it worked and that there is nothing to send back. A failure would have a code that starts with 4 or 5.">204 is an error, and the script ignored it</button>
+<button type="button" data-ok data-why="PUT replaces the entry with the body. No address in the body means no address on the interface. Try it in figure [[fig:apis-rest]], then try PATCH.">PUT removed everything that wasn’t in the body</button>
+<button type="button" data-why="Changing a description doesn’t touch the link. The missing address does.">The new description reset the interface</button></div><output></output></div>
+</section>
+<section id="apis-netconf" data-nav="NETCONF"><h2>NETCONF: a session, a draft, and a way back</h2>
+<p>NETCONF is older and does more. It is a session over SSH, on port 830, and it carries XML. Because it is a session, it can hold a lock, collect changes in a draft called the candidate, and notice when the client disappears.</p><figure aria-labelledby="apis-commit-t">
+  <div class="fighead" id="apis-commit-set"><h3 id="apis-commit-t">Shut one port, safely or not <small>Figure [[fig:apis-commit]]. A script on M shuts GigabitEthernet0/0/1. Choose what goes wrong, then take the safety measures away one at a time. Open a message to read it.</small></h3>
+<fieldset><legend>M writes to</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-commit-target" id="apis-commit-target0" value="cand" checked><span>The candidate</span></label>
+<label><input type="radio" name="apis-commit-target" id="apis-commit-target1" value="run"><span>Running</span></label>
+</div></fieldset><fieldset><legend>Commit</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-commit-commit" id="apis-commit-commit0" value="plain"><span>Plain</span></label>
+<label><input type="radio" name="apis-commit-commit" id="apis-commit-commit1" value="conf" checked><span>Confirmed, 120 s</span></label>
+</div></fieldset><fieldset><legend>Everybody locks first</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-commit-lock" id="apis-commit-lock0" value="on" checked><span>Yes</span></label>
+<label><input type="radio" name="apis-commit-lock" id="apis-commit-lock1" value="off"><span>No</span></label>
+</div></fieldset><fieldset><legend>What goes wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-commit-fault" id="apis-commit-fault0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="apis-commit-fault" id="apis-commit-fault1" value="uplink" checked><span>Wrong port: the uplink</span></label>
+<label><input type="radio" name="apis-commit-fault" id="apis-commit-fault2" value="missing"><span>No such port</span></label>
+<label><input type="radio" name="apis-commit-fault" id="apis-commit-fault3" value="bob"><span>Bob is editing too</span></label>
+<label><input type="radio" name="apis-commit-fault" id="apis-commit-fault4" value="crash"><span>The script dies</span></label>
+</div></fieldset><fieldset><legend>Packets</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-commit-view" id="apis-commit-view0" value="open" checked><span>Opened</span></label>
+<label><input type="radio" name="apis-commit-view" id="apis-commit-view1" value="sent"><span>As sent</span></label>
+</div></fieldset></div>
+  <div class="body" id="apis-commit"></div>
+  <figcaption>Time runs down the page, one row per message, so the 120 seconds of the timer take one row too. The Draft lane is the candidate, and the Run lane the running configuration. A dashed bar is a change on trial. Writing to running has no commit, so that choice is switched off there. Bob is an engineer with a session of his own.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Each measure catches a different mistake. Validation catches a configuration that breaks the rules. The lock catches two people at once. The confirmed commit catches the one that the others can’t: a valid change that is wrong for your network, up to the change that cuts off your own access. None of them replaces the check in between. If your script confirms at once without looking, the timer is worth nothing.</p></div><div><p>The candidate is usually shared. There is one, and everybody edits it, on Junos also the people who type <code>configure</code>. A commit takes all of it. The same goes for RESTCONF on a device that has a candidate and no writable running: each request is committed at once, and the standard says that edits left there by others go along. So lock both the candidate and running, do your work, and unlock.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>The hello decides</dt><dd>Candidate, validate, confirmed commit and writable running are optional. They exist only if the server’s hello lists them. A good program reads the list and stops if something is missing.</dd>
+<dt>get or get-config</dt><dd>get-config reads one datastore. get returns the running configuration together with state. Without a filter, get asks for every counter on the box, and a large router works on that for minutes.</dd>
+<dt>merge, replace, create, delete</dt><dd>edit-config merges by default. The attribute operation on an element changes that. delete fails if the thing isn’t there, and remove doesn’t mind.</dd></dl>
+<dl><dt>Port 830 refuses</dt><dd>NETCONF isn’t turned on, or its processes are still starting. Test with <code>ssh -p 830 ops@10.0.0.1 -s netconf</code>. You should see a hello.</dd>
+<dt>The session hangs after the hello</dt><dd>One side waits for the end of a message. After the hellos, version 1.1 uses chunks and version 1.0 still uses ]]&gt;]]&gt;. Libraries do this for you.</dd>
+<dt>The trial ended too early</dt><dd>If the session that asked for a confirmed commit ends, the change is undone at once. That is by design. To confirm from another session, use persist, and give the same token back in persist-id.</dd></dl></div>
+<div class="check"><h3>Your script changes an address through the candidate and gets ok for every step. Afterward, an unrelated VLAN is gone. What happened?</h3><div>
+<button type="button" data-ok data-why="The candidate held somebody else’s unfinished edit, and your commit took it along. Lock the candidate first. The lock is refused if there are uncommitted changes, which is exactly the warning you want.">Your commit included another person’s edits</button>
+<button type="button" data-why="edit-config merges by default, so what you don’t mention stays. It would take operation replace to remove it.">edit-config replaced the configuration</button>
+<button type="button" data-why="A rollback restores an older configuration, and then your address would be gone as well.">The confirmed commit timed out</button></div><output></output></div>
+</section>
+<section id="apis-telemetry" data-nav="gNMI"><h2>gNMI: subscribe once, and choose what silence means</h2>
+<p>gNMI comes from OpenConfig. It has four calls: Capabilities, Get, Set and Subscribe. The last one is why people use it. The device sends values by itself, in a compact binary form over gRPC. The chapter on monitoring compares polling, syslog and traps in figure [[fig:monitoring-incident]]. Here you choose how to subscribe.</p><figure aria-labelledby="apis-stream-t">
+  <div class="fighead" id="apis-stream-set"><h3 id="apis-stream-t">Watch one interface <small>Figure [[fig:apis-stream]]. Pick what happens and how M watches. No method wins every time. Then let the firewall refuse connections toward the routers.</small></h3>
+<fieldset><legend>How M watches</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-stream-how" id="apis-stream-how0" value="poll"><span>SNMP poll, 60 s</span></label>
+<label><input type="radio" name="apis-stream-how" id="apis-stream-how1" value="sample"><span>Sample, 10 s</span></label>
+<label><input type="radio" name="apis-stream-how" id="apis-stream-how2" value="change" checked><span>On change</span></label>
+<label><input type="radio" name="apis-stream-how" id="apis-stream-how3" value="beat"><span>On change, heartbeat 30 s</span></label>
+</div></fieldset><fieldset><legend>What happens</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-stream-what" id="apis-stream-what0" value="flap" checked><span>Down for 3 seconds</span></label>
+<label><input type="radio" name="apis-stream-what" id="apis-stream-what1" value="burst"><span>Full for 6 seconds</span></label>
+<label><input type="radio" name="apis-stream-what" id="apis-stream-what2" value="dead"><span>R1 loses power</span></label>
+<label><input type="radio" name="apis-stream-what" id="apis-stream-what3" value="restart"><span>M restarts</span></label>
+</div></fieldset><fieldset><legend>Who opens the stream</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-stream-who" id="apis-stream-who0" value="in" checked><span>M, dial-in</span></label>
+<label><input type="radio" name="apis-stream-who" id="apis-stream-who1" value="out"><span>R1, dial-out</span></label>
+</div></fieldset><fieldset><legend>Firewall</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-stream-fw" id="apis-stream-fw0" value="open" checked><span>Allows both</span></label>
+<label><input type="radio" name="apis-stream-fw" id="apis-stream-fw1" value="in"><span>Only from R1 to M</span></label>
+</div></fieldset><fieldset><legend>Packets</legend><div class="seg-ctl">
+<label><input type="radio" name="apis-stream-view" id="apis-stream-view0" value="open" checked><span>Opened</span></label>
+<label><input type="radio" name="apis-stream-view" id="apis-stream-view1" value="sent"><span>As sent</span></label>
+</div></fieldset></div>
+  <div class="body" id="apis-stream"></div>
+  <figcaption>The Link lane is the truth, and the lane below the messages is what M believes. The first event starts at second 30, 34, 36, 40 or 44, and playback slows down where something happens. The link carries 100 Mb/s and can carry 1000. The poll reads the status and a counter, and doesn’t read ifLastChange, which would reveal the short failure later. SNMP is always asked by M, so “Who opens the stream” doesn’t affect it. The table counts requests, answers and updates, without connection setup.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>SAMPLE</dt><dd>A value every so many seconds. Right for counters, temperatures and queues. An event shorter than the interval falls through, and a peak is averaged away.</dd>
+<dt>ON_CHANGE</dt><dd>The current value first, then only changes. Right for states: interfaces, neighbors, power supplies. Not every device supports it for every path, and one that doesn’t may refuse the subscription.</dd>
+<dt>TARGET_DEFINED</dt><dd>The device picks the mode for each leaf. Handy, and different on every vendor.</dd></dl>
+<dl><dt>Dial-in</dt><dd>The collector connects and subscribes. All the configuration is in one place. The collector needs a login on every device, and the firewall must let it in.</dd>
+<dt>Dial-out</dt><dd>The device connects, and the subscription is in its configuration. It passes firewalls and NAT, and a restarted collector needs to do nothing. But the subscription now has to be right on 500 devices.</dd>
+<dt>Heartbeat</dt><dd>Repeats an unchanged value at an interval. gRPC keepalives do a similar job for the whole connection. Use one of them, or a dead router looks like a quiet one.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p>Streaming doesn’t remember. If the collector is away, updates are lost, and after the restart it learns only how things are now. That is where syslog still helps, with a buffer on the device. The two don’t compete. A stream gives you numbers and states that a program can compare. A log line tells you in words what the device thought about it.</p></div><div><p>“Dial-out” isn’t a part of basic gNMI. On IOS XE, the configured subscription sends Cisco’s own message over gRPC, and a gNMI collector can’t read it without a matching plug-in. Newer releases and Arista’s agent can also send gNMI outward. If M shows a healthy connection and no data, compare the encoding on both sides. It is the same trap as a NetFlow collector without the template.</p></div></div>
+<div class="check"><h3>A collector subscribes on change to the status of every uplink. A branch router burns out at night. In the morning, the map still shows it in green. What do you change?</h3><div>
+<button type="button" data-why="Then you get a status every few seconds, and that would work. But for states on many devices it costs far more messages than the one thing that is missing.">Sample every second</button>
+<button type="button" data-ok data-why="On change, silence means that nothing changed. A dead router is silent too. A heartbeat or keepalive makes silence suspicious.">Add a heartbeat or keepalives, and an alarm when they stop</button>
+<button type="button" data-why="It would then be the router’s job to connect. A router without power can’t do that either, and the collector would still have to notice.">Use dial-out</button></div><output></output></div>
+</section>
+<section id="apis-choose" data-nav="Compare"><h2>Which one for which job</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Comparison"><table><thead><tr><th scope="col"></th><th scope="col">NETCONF</th><th scope="col">RESTCONF</th><th scope="col">gNMI</th></tr></thead><tbody>
+<tr><th scope="row">Transport</th><td>SSH, port 830</td><td>HTTPS, port 443. EOS uses 6020</td><td>gRPC over HTTP/2. 9339 is registered, EOS uses 6030</td></tr>
+<tr><th scope="row">Format</th><td>XML</td><td>JSON or XML</td><td>Protocol buffers, often with JSON inside</td></tr>
+<tr><th scope="row">Lock, candidate, trial</th><td>Yes, where the hello lists them</td><td>No. Each request stands alone</td><td>No lock. One Set is all or nothing. A trial commit is a newer extension</td></tr>
+<tr><th scope="row">Streaming</th><td>Notifications and YANG push, where supported</td><td>Notifications in the standard, rare in practice</td><td>What it was made for</td></tr>
+<tr><th scope="row">Good for</th><td>Changes with several parts that belong together</td><td>One small change, or a tool that already speaks HTTP</td><td>Telemetry, and changes in OpenConfig networks</td></tr>
+<tr><th scope="row">IOS XE</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Junos</th><td>Yes. Its native way to be automated</td><td>No. It has a REST API of its own</td><td>Yes</td></tr>
+<tr><th scope="row">EOS</th><td>Yes</td><td>Yes</td><td>Yes. Also eAPI, which takes commands and returns JSON</td></tr></tbody></table></div>
+<p style="margin-top:18px">eAPI and similar interfaces run CLI commands and return structured data. That solves the reading problem, and you already know the commands. It doesn’t give you a schema. HTTP 200 there means that the message arrived, and a failed command is an error inside the answer. A program that looks only at the code misses it.</p>
+<p style="margin-top:14px">All of this is one program and one device. What changes when there are 500 devices is the subject of the next chapter, “Automating changes”.</p>
+</section>
+<section id="apis-setup" data-nav="Configure"><h2>Turn it on</h2>[[config:apis-config]]
+[[config:apis-stream]]</section>
+<section id="apis-labs" data-nav="Labs"><h2>Now do it on real devices</h2><ul class="labs"><li>[[nl:automation-fundamentals]]: call eAPI with curl, then with Python, and tell a transport error, a login error and a command error apart.</li><li>[[nl:telemetry-monitoring-hybrid]]: turn on gNMI, subscribe with a collector, and compare it with SNMP and syslog in the same outage.</li><li>[[nl:mpls-sr-srlinux]]: work on a system whose command line is itself built from YANG models, with a candidate and a commit.</li></ul></section>

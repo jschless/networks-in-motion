@@ -1,0 +1,39 @@
+title: Stream telemetry
+intro: M is 10.0.9.10. IOS XE opens the connection to M itself. Junos and EOS wait for a gNMI client to subscribe.
+== ios
+telemetry ietf subscription 101 ##! Dial-out. The number is only a name.
+ encoding encode-kvgpb ##! Protocol buffers that carry the field names along.
+ filter xpath /interfaces-ios-xe-oper:interfaces/interface/statistics ##! What to send. The prefix is the module’s own short name. A misspelled path gives a subscription that is invalid, not an error at this line.
+ source-address 10.0.0.1 ##! R1’s loopback, so that M sees the same address on every path.
+ stream yang-push ##! State from the YANG models.
+ update-policy periodic 1000 ##! In hundredths of a second, so this is 10 seconds. It is the trap of this block.
+ receiver ip address 10.0.9.10 57500 protocol grpc-tcp ##! Where M listens. This form isn’t encrypted. For TLS, use a grpc-tls profile.
+crypto pki trustpoint GNMI ## A certificate for the other direction. Load or enroll it before the next lines work.
+ revocation-check none ## Doesn’t look for revoked certificates.
+gnxi ##! Turns on gNMI, for clients that subscribe by themselves.
+gnxi secure-trustpoint GNMI ##! The certificate that R1 shows.
+gnxi secure-server ##! gNMI with TLS on port 9339.
+note: “gnxi server” instead starts gNMI without encryption on port 50052. That is fine in a lab.
+note: “update-policy on-change” replaces the periodic line, but only some models support it. The subscription’s state tells you.
+verify: show telemetry ietf subscription 101 detail ## The state should be Valid. Invalid means a wrong path or a policy that the model doesn’t support.
+verify: show telemetry ietf subscription 101 receiver ## Connected. Connecting means that M doesn’t listen, or that something is in between.
+verify: show gnxi state detail ## Whether the server is up, on which port.
+== junos
+set security certificates local GRPC load-key-file /var/tmp/grpc.pem ##! The certificate and its key. This command reads the file and stores the content.
+set system services extension-service request-response grpc ssl port 50051 ## The port for gRPC. This number is an example, so write it down for the client.
+set system services extension-service request-response grpc ssl local-certificate GRPC ## The certificate that the server shows.
+note: Classic Junos also streams over UDP in a format of its own, configured under services analytics. It is fast, and nobody notices a lost packet.
+note: On change isn’t available for every path. If a subscription fails, try the same path with SAMPLE.
+verify: show system connections | match 50051 ## LISTEN, and one ESTABLISHED line for each client.
+verify: show agent sensors ## What is being sent, and how often.
+== eos
+management security ##! Where certificates are used.
+   ssl profile API ##! The same profile as for RESTCONF.
+      certificate api.crt key api.key ##! The certificate and its key.
+management api gnmi ##! gNMI.
+   transport grpc default ##! The last word is only a name. The port is 6030, not the registered 9339.
+      ssl profile API ##! Without this line, gNMI runs without encryption.
+      authorization requests ##! Asks AAA whether this user may make this request, and not only who they are.
+   provider eos-native ##! Adds EOS’s own paths beside OpenConfig.
+note: For dial-out, Arista offers an agent that subscribes on the switch and sends the stream out. It isn’t part of this configuration.
+verify: show management api gnmi ## Enabled, the port, and the SSL profile.
