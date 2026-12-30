@@ -1,0 +1,43 @@
+title: React on the device
+intro: Two jobs from the figure’s world. KEEP-UP brings an uplink back when somebody shuts it by mistake. COLLECT saves evidence at the moment an OSPF neighbor is lost, when nobody is logged in to look. Batfish skips the inside of these blocks without a word, so its check says little here. The syntax comes from the vendors’ documentation.
+== ios
+event manager session cli username automation ## The name that EEM uses when AAA authorizes commands. Without it, a TACACS+ server refuses all of them.
+event manager applet KEEP-UP ## One applet has one event and a list of actions.
+ event syslog pattern "LINK-5-CHANGED: Interface GigabitEthernet0/1, changed state to administratively down" ## A regular expression, matched against every log message. Make it as exact as you can.
+ action 010 cli command "enable" ## The session starts in user EXEC mode.
+ action 020 cli command "configure terminal" ## Labels are sorted as text, so give them all the same length.
+ action 030 cli command "interface GigabitEthernet0/1" ## One command per action, as you would type it.
+ action 040 cli command "no shutdown" ## The repair.
+ action 050 syslog msg "KEEP-UP re-enabled GigabitEthernet0/1" ## Says who did it. A silent repair confuses the next person.
+event manager applet COLLECT ## The second job.
+ event syslog pattern "OSPF-5-ADJCHG.*from FULL to DOWN" ratelimit 300 ## At most once in 300 seconds, so that a flapping neighbor doesn’t fill the flash.
+ action 010 cli command "enable" ## Needed here too.
+ action 020 cli command "show ip ospf neighbor | append bootflash:ospf-lost.txt" ## Adds the output to a file.
+ action 030 cli command "show interfaces | append bootflash:ospf-lost.txt" ## The error counters as they were at that moment.
+note: An applet is stopped after 20 seconds unless you set maxrun on the event line. Slow show commands reach that limit.
+note: Each run with CLI actions needs a free VTY line. If all are taken, the commands don’t run.
+note: The keywords authorization bypass on the applet line skip AAA for this applet. The username is better, because the server still logs what happened.
+verify: show event manager policy registered ## The applets that IOS accepted, with their events.
+verify: show event manager history events ## What ran, when, and how it ended.
+verify: debug event manager action cli ## Every command and the router’s reply. This is where a refused command shows up.
+== junos
+set event-options policy KEEP-UP events snmp_trap_link_down ## Events have names here. No text pattern is needed.
+set event-options policy KEEP-UP attributes-match snmp_trap_link_down.interface-name matches "^ge-0/0/1$" ##! Only this interface.
+set event-options policy KEEP-UP then change-configuration commands "delete interfaces ge-0/0/1 disable" ## The repair, as a configuration command. It does nothing useful if the cause is a cable.
+set event-options policy KEEP-UP then change-configuration commit-options log "KEEP-UP" ## Shows up in show system commit.
+set event-options policy COLLECT events rpd_ospf_nbrdown ## The OSPF neighbor is lost.
+set event-options policy COLLECT then execute-commands commands "show ospf neighbor" ## Several commands may follow.
+set event-options policy COLLECT then execute-commands output-filename ospf-lost ## Part of the file’s name. Junos adds the host name and the time.
+set event-options policy COLLECT then execute-commands destination local-files ## A name defined under event-options destinations.
+set event-options policy COLLECT then execute-commands output-format text ## The default is XML.
+set event-options destinations local-files archive-sites /var/tmp ## Where the file goes. It can also be a server.
+note: Actions run as root unless user-name says otherwise.
+verify: show log messages | match eventd ## What the event process did.
+verify: show system commit ## A commit by the policy, with its comment.
+== eos
+event-handler KEEP-UP ## A handler has a trigger and an action.
+   trigger on-intf Ethernet1 operstatus ## Any change of the interface, up or down. The script has to find out which.
+   action bash (date; echo $INTF $OPERSTATE; FastCli -p 15 -c 'show lldp neighbors') >> /mnt/flash/link.txt ## The action is a shell command. EOS fills in the interface and its state, and FastCli runs CLI commands.
+   delay 5 ## Seconds to wait before the action.
+note: Bash can do more than EEM, and more harm. The action runs with full rights on the switch.
+verify: show event-handler KEEP-UP ## The trigger, the last run and how often it ran.

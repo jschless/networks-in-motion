@@ -1,0 +1,45 @@
+title: Stateful NAT64 for IPv6-only hosts
+intro: This is N64 from the last figure. Hosts in 2001:db8:10::/64 have only IPv6 and share the public address 203.0.113.64. The other half is DNS64 on the DNS server with the same prefix, 2001:db8:64::/96. It isn’t shown here.
+== ios
+ipv6 unicast-routing ## Off by default.
+interface GigabitEthernet0/0
+ ipv6 address 2001:DB8:10::1/64 ## The side with the IPv6-only hosts.
+ nat64 enable ##! Needed on both interfaces. There is no inside or outside.
+interface GigabitEthernet0/1
+ ip address 203.0.113.2 255.255.255.0 ## The IPv4 side.
+ nat64 enable ##! Forget it here and packets for the prefix go nowhere.
+ipv6 access-list NAT64-HOSTS ## This list selects traffic. It doesn’t drop anything.
+ permit ipv6 2001:DB8:10::/64 2001:DB8:64::/96 ## Who may be translated.
+nat64 prefix stateful 2001:DB8:64::/96 ##! Has to be the same as in DNS64. This is the network’s own prefix, because some releases refuse the well-known 64:ff9b::/96 here.
+nat64 v4 pool V4POOL 203.0.113.64 203.0.113.64 ##! First and last address of the pool. One address is enough with overload.
+nat64 v6v4 list NAT64-HOSTS pool V4POOL overload ##! Overload shares the address by port, as PAT does. Without it, each host takes a whole address and the second host gets nothing.
+ip route 0.0.0.0 0.0.0.0 203.0.113.1 ## The way to the IPv4 servers.
+note: If N64 isn’t the hosts’ gateway, the rest of the network needs a route for the prefix that leads to it.
+note: The command ip nat has no part in this. The two features have separate tables and separate show commands.
+verify: show nat64 translations ## One entry per connection, with both pairs of addresses.
+verify: show nat64 statistics ## Whether packets are translated or dropped, and whether the pool is used up.
+verify: show nat64 prefix stateful global ## The prefix in use. Compare it with the DNS server’s.
+== junos
+set interfaces ge-0/0/0 unit 0 family inet6 address 2001:db8:10::1/64 ## The side with the IPv6-only hosts.
+set interfaces ge-0/0/1 unit 0 family inet address 203.0.113.2/24 ## The IPv4 side.
+set routing-options static route 0.0.0.0/0 next-hop 203.0.113.1 ## The way to the IPv4 servers.
+set security zones security-zone trust interfaces ge-0/0/0.0 ## The hosts’ zone.
+set security zones security-zone untrust interfaces ge-0/0/1.0 ## The outside zone.
+set security nat static rule-set NAT64 from zone trust ## An SRX builds NAT64 from two rules. This one turns the destination into IPv4.
+set security nat static rule-set NAT64 rule TO-V4 match destination-address 2001:db8:64::/96 ##! The prefix, the same as in DNS64.
+set security nat static rule-set NAT64 rule TO-V4 then static-nat inet ##! Takes the IPv4 address out of the last 32 bits.
+set security nat source pool V4POOL address 203.0.113.64/32 ## The shared address. Ports are translated by default.
+set security nat source rule-set OUT from zone trust ## The second rule replaces the source.
+set security nat source rule-set OUT to zone untrust ## Towards the IPv4 side.
+set security nat source rule-set OUT rule HOSTS match source-address 2001:db8:10::/64 ##! The source is still IPv6 here…
+set security nat source rule-set OUT rule HOSTS match destination-address 0.0.0.0/0 ## …and the destination is already IPv4, because static NAT comes first.
+set security nat source rule-set OUT rule HOSTS then source-nat pool V4POOL ## Use the pool.
+set security nat proxy-arp interface ge-0/0/1.0 address 203.0.113.64/32 ## Answers ARP for the pool address, which isn’t on the interface.
+set security policies from-zone trust to-zone untrust policy OUT match source-address any ## The firewall still needs a policy.
+set security policies from-zone trust to-zone untrust policy OUT match destination-address any ## It sees the IPv4 destination.
+set security policies from-zone trust to-zone untrust policy OUT match application any ## Any application.
+set security policies from-zone trust to-zone untrust policy OUT then permit ## Allow it.
+note: This is SRX syntax. MX routers do NAT64 on a service card or built-in service, with a service set.
+verify: show security flow session ## The In line has IPv6 addresses and the Out line IPv4.
+verify: show security nat static rule all ## Hits on TO-V4. None means that DNS64 uses another prefix.
+== eos none: Arista’s NAT pages describe IPv4 only, and no NAT64 translator turned up. What a switch can do is tell hosts the prefix. The PREF64 option in router advertisements (RFC 8781) is set per interface in recent releases, and a host with a CLAT learns the prefix from it. Route the prefix to a firewall or router that translates.

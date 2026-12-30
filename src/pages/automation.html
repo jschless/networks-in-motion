@@ -1,0 +1,180 @@
+<!--{"plane": "ctl", "title": "Automating changes: desired state, Python, Ansible, Git and EEM", "short": "Automating changes", "blurb": "Why a tool can report success on a wrong configuration, how one mistake reaches a whole fleet, and how to stop it at one router.", "lead": "A program makes your change on two hundred routers as easily as on one. It makes your mistake just as easily.", "leaves": "Every device answers at once, no connection is lost by chance, and each batch finishes before the next one starts. Three tools stand for many: the script is a plain loop over a Python library, the line comparison follows Ansible’s ios_config module, and the data tool follows its resource modules with state replaced. We compared the lines they send with cisco.ios 11.7.1, without a device. Device output imitates IOS and hasn’t been compared with a router. YANG, NETCONF and RESTCONF have a chapter of their own.", "scripts": ["automation", "figs/automation-idem", "figs/automation-fleet", "figs/automation-eem"]}-->
+<section id="automation-desired" data-nav="Desired state"><h2>Say how it should be, not what to type</h2>
+<p>A list of commands describes a way. It is right only if the device starts where you think it does. Desired state describes the goal: these two NTP servers and no others. A tool then compares goal and device and works out the way. Running it again does nothing, because there is nothing left to do. That property is called idempotence.</p><figure aria-labelledby="automation-idem-t">
+  <div class="fighead" id="automation-idem-set"><h3 id="automation-idem-t">Run it three times <small>Figure [[fig:automation-idem]]. Pick a change and a kind of tool. Compare what the tool reports with what is really on R1. Click a step to go there.</small></h3>
+<fieldset><legend>The change</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-idem-task" id="automation-idem-task0" value="ntp" checked><span>NTP servers</span></label>
+<label><input type="radio" name="automation-idem-task" id="automation-idem-task1" value="desc"><span>Description</span></label>
+<label><input type="radio" name="automation-idem-task" id="automation-idem-task2" value="acl"><span>Access list</span></label>
+</div></fieldset><fieldset><legend>The tool</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-idem-how" id="automation-idem-how0" value="script"><span>Sends all lines</span></label>
+<label><input type="radio" name="automation-idem-how" id="automation-idem-how1" value="compare" checked><span>Sends missing lines</span></label>
+<label><input type="radio" name="automation-idem-how" id="automation-idem-how2" value="data"><span>Compares data</span></label>
+</div></fieldset><fieldset><legend>Your lines are written</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-idem-words" id="automation-idem-words0" value="stored" checked><span>As R1 stores them</span></label>
+<label><input type="radio" name="automation-idem-words" id="automation-idem-words1" value="typed"><span>As people type them</span></label>
+</div></fieldset></div>
+  <div class="body" id="automation-idem"></div>
+  <figcaption>CTL is the automation server. Ana is a colleague with a login. “As people type them” means short forms, such as “ntp serv” and “desc”, and an access list without entry numbers. It makes no difference to the tool that compares data, because you give it values and it writes the lines. R1 shows the entry numbers of an access list in its configuration, as newer IOS XE releases do.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><h3>Lines are text, and text only adds up</h3><p>Ansible’s <code>ios_config</code> and many home-made tools compare lines. If your line isn’t in the running configuration, they send it. They never ask about lines that you didn’t mention, so last year’s server stays, and so does Ana’s. The report is green, and the device is wrong.</p></div>
+<div><h3>Data has edges</h3><p>A resource module, such as <code>ios_ntp_global</code> or <code>ios_acls</code>, reads the section and turns it into values. With <code>state: replaced</code>, the section becomes what you gave, so the module also removes. The danger moves with it: what you forgot to list is deleted too. The default state is <code>merged</code>, which only adds.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>It says “changed” every time</dt><dd>Usually a short form. The tool looks for “desc”, and IOS stores “description”. The same happens with defaults that IOS doesn’t show, such as <code>no shutdown</code> on a port that is up, and with passwords, which are stored as a hash. A tool that always reports a change hides the day when there is a real one.</dd>
+<dt>It says “changed”, but nothing changed</dt><dd>IOS refused the line, and the tool didn’t understand the refusal. Choose the access list in the figure. The module looks for known error texts, and “Duplicate sequence number” isn’t among them in the version we read. A plain Netmiko script checks for nothing unless you pass <code>error_pattern</code>.</dd></dl>
+<dl><dt>overridden</dt><dd>The state one size larger than replaced. It covers every object of that kind on the device. <code>ios_l3_interfaces</code> with one loopback in the list and <code>state: overridden</code> removes the address of every other interface, the management port included.</dd>
+<dt>Order matters in some lists</dt><dd>For NTP servers it doesn’t. In an access list, a new permit after the deny is there and does nothing. Replace such a list as a whole.</dd></dl></div>
+<h3 style="margin-top:18px">Look before you send</h3>
+<p>A dry run does everything except the sending. In Ansible it is <code>--check</code>, and <code>--diff</code> shows the lines. On Junos and EOS the device itself can compare, because they have a candidate configuration. A dry run on IOS is the tool’s guess: nothing has tested yet whether the router accepts the lines. And a diff shows that the text will change, not that the network will work.</p><div class="check"><h3>A playbook with ios_config sets two NTP servers. The second run reports ok on all routers. An auditor finds a third server on six of them. How can that be?</h3><div>
+<button type="button" data-why="Possible, but it isn’t needed. The third server could have been there all along, and the module wouldn’t have said anything.">Somebody added it after the run</button>
+<button type="button" data-ok data-why="It looks for your two lines, finds them and reports ok. Extra lines aren’t its business. Compare the tools in figure [[fig:automation-idem]].">The module checks only that your lines are there</button>
+<button type="button" data-why="A failure would have a message. Here everything that was asked for worked.">The six routers failed without a message</button></div><output></output></div>
+</section>
+<section id="automation-rollout" data-nav="Rollout"><h2>The same mistake, everywhere, in a minute</h2>
+<p>By hand, you notice an error on the second or third router. A program has finished by then. The number of devices that one mistake can reach is its blast radius. You make it small with batches, a test after each batch, and a way back that still works when the change has broken the way in.</p><figure aria-labelledby="automation-fleet-t">
+  <div class="fighead" id="automation-fleet-set"><h3 id="automation-fleet-t">Roll out a change <small>Figure [[fig:automation-fleet]]. Choose what is wrong with the change, then decide how to protect yourself. Try to get through every mistake with the least damage. Click a router to see its configuration.</small></h3>
+<fieldset><legend>What is wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-fleet-fault" id="automation-fleet-fault0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="automation-fleet-fault" id="automation-fleet-fault1" value="reject"><span>Old software refuses a line</span></label>
+<label><input type="radio" name="automation-fleet-fault" id="automation-fleet-fault2" value="lock" checked><span>Locks the server out</span></label>
+<label><input type="radio" name="automation-fleet-fault" id="automation-fleet-fault3" value="route"><span>Cuts off the users</span></label>
+</div></fieldset><fieldset><legend>Batches</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-fleet-plan" id="automation-fleet-plan0" value="all"><span>All 12</span></label>
+<label><input type="radio" name="automation-fleet-plan" id="automation-fleet-plan1" value="four"><span>4, 4, 4</span></label>
+<label><input type="radio" name="automation-fleet-plan" id="automation-fleet-plan2" value="canary" checked><span>1, 3, 8</span></label>
+</div></fieldset><fieldset><legend>Test after each batch</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-fleet-check" id="automation-fleet-check0" value="none"><span>None</span></label>
+<label><input type="radio" name="automation-fleet-check" id="automation-fleet-check1" value="login" checked><span>New login</span></label>
+<label><input type="radio" name="automation-fleet-check" id="automation-fleet-check2" value="service"><span>Login and service</span></label>
+</div></fieldset><fieldset><legend>When something fails</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-fleet-fail" id="automation-fleet-fail0" value="on"><span>Go on with the others</span></label>
+<label><input type="radio" name="automation-fleet-fail" id="automation-fleet-fail1" value="stop"><span>Stop</span></label>
+<label><input type="radio" name="automation-fleet-fail" id="automation-fleet-fail2" value="undo" checked><span>Stop, server undoes the batch</span></label>
+<label><input type="radio" name="automation-fleet-fail" id="automation-fleet-fail3" value="timer"><span>Stop, timer on each router</span></label>
+</div></fieldset></div>
+  <div class="body" id="automation-fleet"></div>
+  <figcaption>A frame is a batch, and a shaded frame is the one being worked on. Teal routers have the change and work. A cross marks a router that is cut off or can’t be reached, and a dashed circle one that is half configured. “Go on with the others” follows Ansible’s default: a failed router is left out of the remaining steps, and the run ends only if every router in a batch has failed. With the timer, the server confirms from a new login. All steps are drawn equally long.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>A line is refused halfway</dt><dd>IOS applies each line as it arrives. If line three is refused, lines one and two are active. Junos and EOS sessions apply all or nothing. On IOS, arrange the lines so that every state on the way is safe: build the list first, and apply it to an interface last.</dd>
+<dt>The change locks the server out</dt><dd>The session that made the change stays open, so everything looks fine. Only a new login shows it. After that, the server can’t repair anything, because repair needs a login. A timer on the router does, since it needs nobody.</dd></dl>
+<dl><dt>The change works, and the users don’t</dt><dd>Accepted, reachable and wrong. A test that asks the device about its configuration only repeats what you sent. Ask the network: is the neighbor up, are as many routes there as before, does a ping from the users’ network reach the service?</dd>
+<dt>The first router doesn’t stand for all</dt><dd>With batches of 1, 3 and 8 and the refused line, both routers with old software are in the last batch. The first batch should hold one of each kind: each model, each software release, each role. Never start with the one that hurts most.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><h3>What Ansible does by default</h3><p>Without <code>serial</code>, all hosts are one batch. A host that fails is dropped, and the others go on. Each task runs on five hosts at a time, the default for <code>forks</code>. That limits the load on the server, not the damage. <code>any_errors_fatal: true</code> ends the run at the first failure, once the task has finished on the hosts of that batch. <code>max_fail_percentage</code> has a trap: the number must be exceeded. With batches of four and a limit of 25, one failure in four is exactly 25 percent, and the run goes on.</p></div>
+<div><h3>Forward or back?</h3><p>After a stopped run, some routers have the new state and some the old one. Decide that before you start: which mix can the network live with, and for how long? An NTP server can differ for a week. An OSPF timer or an authentication key can’t differ for a minute between two neighbors, so batch by link there, not by site. Save the configuration only after the test. An unsaved change is undone by a reload.</p></div></div><div class="check"><h3>A change passes on every router, a new login works, and the report is green. Ten minutes later, all branches call. Which step was missing?</h3><div>
+<button type="button" data-why="The dry run would have shown the same correct-looking lines. Nothing was wrong with the syntax or the diff.">A dry run</button>
+<button type="button" data-why="The timer would have been confirmed, because the login worked. It protects against losing access. See it with “Cuts off the users” in figure [[fig:automation-fleet]].">A timer on each router</button>
+<button type="button" data-ok data-why="Only a test of the service sees this mistake, and only a small first batch keeps it small. You need both: a perfect test after all twelve finds twelve broken branches.">A test from the users’ side after a small first batch</button></div><output></output></div>
+</section>
+<section id="automation-process" data-nav="Process"><h2>From facts to configurations</h2>
+<p>Two hundred routers don’t need two hundred files. They need one template and a short list of what differs. The list is the inventory, and the place that is right when two places disagree is the source of truth. The examples below fit together.</p>
+<div class="two"><div><h3>Inventory: which devices, and what is special</h3><pre tabindex="0">branches:
+  vars:                       # true for every branch
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: cisco.ios.ios
+    ansible_user: automation
+    ansible_password: "{{ vault_password }}"      # encrypted elsewhere
+    ntp_servers: [10.0.9.11, 10.0.9.12]
+  hosts:
+    R1: { ansible_host: 10.0.255.11, users: 10.1.1.0 }
+    R2: { ansible_host: 10.0.255.12, users: 10.1.2.0 }</pre></div>
+<div><h3>Template: what they have in common</h3><pre tabindex="0">ip access-list extended USERS-IN
+ 10 permit ip {{ users }} 0.0.0.255 any
+ 20 deny ip any any log
+{% for server in ntp_servers %}
+ntp server {{ server }}
+{% endfor %}</pre></div></div>
+<h3 style="margin-top:18px">Playbook: how it is done, and how it stops</h3>
+<pre tabindex="0">- name: Bring the branches to the wanted state
+  hosts: branches
+  gather_facts: false
+  serial: [1, 3, "100%"]      # one router, then three, then the rest
+  any_errors_fatal: true      # one failure ends the run
+  tasks:
+    - name: Send the lines that are missing
+      cisco.ios.ios_config:
+        content: "{{ lookup('ansible.builtin.template', 'branch.j2') }}"
+        backup: true
+
+    - name: Close the session, so that the test needs a new login
+      ansible.builtin.meta: reset_connection
+
+    - name: Reach a service at head office from the users' network
+      cisco.ios.ios_command:
+        commands: ping 10.0.99.10 source Vlan10
+        wait_for: result[0] contains "100 percent"
+
+    - name: Save, now that it works
+      cisco.ios.ios_config:
+        save_when: modified</pre>
+<h3 style="margin-top:18px">The same idea in Python</h3>
+<pre tabindex="0">import os, sys
+from netmiko import ConnectHandler
+
+WANT = {"ntp server 10.0.9.11", "ntp server 10.0.9.12"}
+apply = "--apply" in sys.argv
+
+for host in ["10.0.255.11", "10.0.255.12"]:
+    with ConnectHandler(device_type="cisco_ios", host=host,
+                        username="automation", password=os.environ["NET_PASS"]) as r:
+        text = r.send_command("show running-config | include ^ntp server")
+        have = {line.strip() for line in text.splitlines() if line.strip()}
+        todo = [f"no {x}" for x in sorted(have - WANT)] + sorted(WANT - have)
+        if todo and apply:
+            r.send_config_set(todo, error_pattern=r"^% ")   # stop if IOS complains
+        print(host, "ok" if not todo else "changed" if apply else "would change", todo)</pre>
+<p style="margin-top:14px">None of this ran against a device. We rendered the template, let Ansible 2.22 check the syntax of the playbook, and ran the Python program with a stand-in for the router. The first run changed one of the two routers, and the second changed none.</p>
+<div class="two" style="margin-top:18px"><dl><dt>Python with a library</dt><dd>You decide every step, and you write every step: inventory, errors, parallel work, reports. Netmiko types commands over SSH. NAPALM adds one set of functions for several vendors, with compare, commit and rollback. Nornir adds an inventory and runs many devices at once. Good for a question that no module answers.</dd>
+<dt>Ansible</dt><dd>You describe tasks in YAML, and modules do the work. It needs no agent on the device, only SSH or an API. Inventory, dry run, batches and reports come with it. Complicated logic gets awkward, and it is slower. For a team, it is easier to read.</dd></dl>
+<dl><dt>A value is missing</dt><dd>Plain Jinja2 turns an unknown variable into nothing, and the template above then renders <code>10 permit ip  0.0.0.255 any</code>. Ansible stops instead. In your own Python, set <code>undefined=StrictUndefined</code>.</dd>
+<dt>Source of truth</dt><dd>Often a database such as NetBox for addresses, sites and cables, and Git for templates and policy. What matters is that each fact has one home. If the inventory is copied from the devices, it describes what is, not what should be, and can’t find a mistake.</dd></dl></div>
+<h3 style="margin-top:18px">Git, and a gate before the network</h3>
+<p>Put templates, inventory and playbooks in Git. Each change is then a commit with a name, a reason and a diff, and a colleague reads it before it counts. A pipeline runs on every proposal. The cheap checks come first, and none of them needs a device.</p>
+<table><thead><tr><th scope="col">Step</th><th scope="col">What it catches</th><th scope="col">What it misses</th></tr></thead><tbody>
+<tr><th scope="row">Syntax and schema</th><td>A typing error, an address with 33 bits, a missing value</td><td>A valid value that is wrong</td></tr>
+<tr><th scope="row">Rules of your own</th><td>Any change to the management access, more than 20 devices at once</td><td>What nobody thought of</td></tr>
+<tr><th scope="row">Model of the network, such as Batfish</th><td>A route or a flow that disappears, before any router is touched</td><td>Software bugs, and lines that the model doesn’t know</td></tr>
+<tr><th scope="row">Lab or virtual routers</th><td>Lines that the software refuses, order of commands</td><td>Real hardware, real load</td></tr>
+<tr><th scope="row">Dry run against the real devices</th><td>Drift, and a change that is larger than you thought</td><td>Whether it works</td></tr>
+<tr><th scope="row">First batch, then a service test</th><td>Everything else, on one router</td><td>What differs on the other routers</td></tr></tbody></table>
+<div class="two" style="margin-top:18px"><dl><dt>git revert isn’t a rollback</dt><dd>It changes the files, and the routers don’t know. You have to run the tool again. If the tool only adds lines, going back removes nothing: the file no longer mentions the bad line, and the router keeps it. That is the figure’s first lesson once more.</dd>
+<dt>Drift</dt><dd>Someone changes a router by hand, as Ana did. Compare every night without changing anything, and send the difference to a person. Then take it over into Git or take it off the router. A tool that silently puts everything back removes the fix that kept the network alive last night.</dd></dl>
+<dl><dt>Secrets</dt><dd>A password in Git stays in its history after you delete it, so replace it. Encrypt the file with Ansible Vault, or read secrets from a store at run time. Set <code>no_log: true</code> on tasks that handle them, because <code>--diff</code> and verbose output print them. Backups of configurations are secrets too.</dd>
+<dt>The server is the master key</dt><dd>It can log in everywhere. Give it a user of its own on each device, only the rights it needs, and one address that the access lists allow. Whoever may merge into the repository can configure the network.</dd></dl></div>
+<h3 style="margin-top:18px">The first configuration: zero-touch provisioning</h3>
+<p>A new device has no address and no user, so no tool can log in. Zero-touch provisioning (ZTP) turns it around: the device asks. It starts without a saved configuration, gets an address by DHCP, and finds in option 67 the address of a file. IOS XE runs that file as a Python script in its guest shell, and EOS takes a configuration or a script. The file should do little: a name, a management address, a user and a key. The normal process does the rest. If nothing happens, check first whether the device has a saved configuration, because then it never asks. ZTP also trusts whoever answers the DHCP request, so run it in a network of its own.</p><div class="check"><h3>Last week’s change added a wrong static route through ios_config. You revert the commit in Git and run the playbook again. It reports ok. What is on the routers?</h3><div>
+<button type="button" data-why="Only the files are back in that state. The playbook no longer mentions the route, and a tool that compares lines doesn’t look for extra ones.">The state from before the change</button>
+<button type="button" data-ok data-why="Nothing in the reverted files says that the route must go. Send “no ip route …”, use a module with state replaced, or restore the configuration on the device.">The wrong route is still there</button>
+<button type="button" data-why="It reported ok. Every line it was asked about is there.">Neither, because the run failed</button></div><output></output></div>
+</section>
+<section id="automation-eem-s" data-nav="On the box"><h2>When the device has to help itself</h2>
+<p>A server can’t reach a router whose uplink is down, and it may hear of an event only at the next poll. The Embedded Event Manager (EEM) in IOS runs on the device. An applet has one event and a list of actions. It reacts within moments, and nobody watches it.</p><figure aria-labelledby="automation-eem-t">
+  <div class="fighead" id="automation-eem-set"><h3 id="automation-eem-t">Let an applet react <small>Figure [[fig:automation-eem]]. KEEP-UP undoes a “shutdown”. BOUNCE resets a port that went down. Give each of them the right event and the wrong one, then break the applet. Click a step to go there.</small></h3>
+<fieldset><legend>What happens</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-eem-what" id="automation-eem-what0" value="shut"><span>Somebody types “shutdown”</span></label>
+<label><input type="radio" name="automation-eem-what" id="automation-eem-what1" value="pull" checked><span>Somebody pulls the cable</span></label>
+</div></fieldset><fieldset><legend>Applet</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-eem-applet" id="automation-eem-applet0" value="keep"><span>KEEP-UP</span></label>
+<label><input type="radio" name="automation-eem-applet" id="automation-eem-applet1" value="bounce" checked><span>BOUNCE</span></label>
+<label><input type="radio" name="automation-eem-applet" id="automation-eem-applet2" value="limit"><span>BOUNCE, once in 60 s</span></label>
+</div></fieldset><fieldset><legend>Mistake in the applet</legend><div class="seg-ctl">
+<label><input type="radio" name="automation-eem-fault" id="automation-eem-fault0" value="none" checked><span>None</span></label>
+<label><input type="radio" name="automation-eem-fault" id="automation-eem-fault1" value="enable"><span>No “enable”</span></label>
+<label><input type="radio" name="automation-eem-fault" id="automation-eem-fault2" value="labels"><span>Labels 5, 10, 15, 20</span></label>
+<label><input type="radio" name="automation-eem-fault" id="automation-eem-fault3" value="aaa"><span>AAA, no username</span></label>
+</div></fieldset></div>
+  <div class="body" id="automation-eem"></div>
+  <figcaption>All four parts are inside R1: the port, the log, EEM, and the command line that EEM opens on a VTY line. A cross at the end of an arrow is a command that IOS refused. Messages about the line protocol and about the configuration change are left out. Real log lines also carry a time.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>It ran and did nothing</dt><dd>EEM sends commands and doesn’t judge the replies. <code>show event manager history events</code> says that the applet ran. Only <code>debug event manager action cli</code> shows the refusals. End an applet with a check of the result and a syslog message.</dd>
+<dt>Labels are text</dt><dd>“10” sorts before “5”, and “120” before “13”. Use labels of equal length: 010, 020, 030. With labels 1.0 to 11.0, actions 10.0 and 11.0 run straight after 1.0.</dd>
+<dt>The pattern is a regular expression</dt><dd>“changed state to down” also matches the message about the line protocol, and that of every other port. Include the message name and the full interface name.</dd></dl>
+<dl><dt>It triggers itself</dt><dd>Ask of every applet: can its action cause its event? If so, use <code>ratelimit</code>, or choose another event.</dd>
+<dt>It fights with people</dt><dd>KEEP-UP can’t tell a mistake from maintenance. The colleague who shuts the port for a cable swap sees it come back up. Document applets where people look, and let them write a message that carries their name.</dd>
+<dt>Better at watching than at repairing</dt><dd>The most useful applet saves evidence: when a neighbor is lost, store the output of a few show commands. At four in the morning, that is worth more than a repair that hides the cause. Before you write a repair, look for a feature that already does it, such as tracking, BFD or errdisable recovery.</dd></dl></div>
+<p style="margin-top:14px">Other events: <code>event track</code> for a tracked object, <code>event timer cron</code> for a schedule, <code>event cli pattern</code> for a command that somebody types, <code>event snmp</code> for a counter that passes a limit, and <code>event none</code> for an applet that you start by hand with <code>event manager run</code>.</p><div class="check"><h3>An applet has the actions 1, 2, 3 and so on up to 10. Action 1 is “enable”, and action 10 is “end”. Which one runs second?</h3><div>
+<button type="button" data-why="Labels are compared as text, character by character. “10” begins with “1”, so it comes before “2”.">Action 2</button>
+<button type="button" data-ok data-why="The order is 1, 10, 2, 3. Here “end” comes too early. If action 10 were the “shutdown”, it would run before the interface is chosen. Use 001 to 010, or 010 to 100.">Action 10</button>
+<button type="button" data-why="The actions of an applet run one after another.">They run at the same time</button></div><output></output></div>
+</section>
+<section id="automation-config" data-nav="Configure"><h2>Configure it</h2>[[config:automation-ready]]
+[[config:automation-eem]]</section>
+<section id="automation-labs" data-nav="Labs"><h2>Now do it on real devices</h2><ul class="labs"><li>[[nl:automation-fundamentals]]: read structured data with Python and write a change that you can run twice.</li><li>[[nl:network-automation-netbox]]: build a source of truth, render configurations from it and find drift.</li><li>[[nl:network-gitops-change-pipeline]]: put review, tests, a staged deploy and a rollback around a change, then recover from a run that stopped halfway.</li><li>[[nl:ztp-basics]]: build the DHCP and web server that configure a switch nobody touches.</li></ul></section>

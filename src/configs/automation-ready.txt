@@ -1,0 +1,45 @@
+title: Make a device safe to automate
+intro: Before a program changes a router, the router should keep old configurations, log every change, and be able to go back by itself. Restrict who may log in as in the chapter on securing the device. The server is 10.0.9.20, and the names and keys are invented.
+== ios
+archive ## Turns on nothing by itself. The lines below do.
+ path bootflash:before ## Where copies go. IOS adds a date and a number to the name. The timer below needs this path. Without it, there is nothing to go back to.
+ maximum 14 ## Keeps this many copies and deletes the oldest.
+ write-memory ## Makes a copy each time somebody saves.
+ log config ## The configuration log.
+  logging enable ## Remembers every configuration command, with the user and the line.
+  logging size 500 ## The number of entries. The default is 100.
+  hidekeys ## Leaves passwords out of that log.
+  notify syslog contenttype plaintext ## Sends each command to the syslog server as well. This is how you learn about changes by hand.
+username automation privilege 15 algorithm-type scrypt secret Change-me-8 ##! A user of its own, so that the log tells a program from a person.
+ip ssh version 2 ## Python libraries and Ansible’s ios modules type commands over SSH.
+ip scp server enable ## Lets the server copy a whole configuration onto the router for configure replace.
+note: Start a risky change with configure terminal revert timer 5. If configure confirm doesn’t follow within five minutes, IOS goes back to the configuration it had before. Confirm from a new login.
+note: configure replace bootflash:NAME swaps the running configuration for a whole file and sends only the differences. Add the word list to see them.
+note: Both work on the running configuration. Save only when the tests have passed. Then a reload is one more way back.
+verify: show archive ## The copies, and which one is the newest.
+verify: show archive log config all ## Who typed what, from which line.
+verify: show archive config differences nvram:startup-config system:running-config ## What has changed since the last save. Plus means added and minus removed.
+== junos
+set system services ssh ## The way in for people and programs.
+set system services netconf ssh ## The interface that Ansible’s Junos modules and PyEZ use, on TCP port 830.
+set system login user automation class super-user ## A user of its own. A class with fewer rights is better if the job allows it.
+set system login user automation authentication ssh-ed25519 "ssh-ed25519 AAAAinventedKey automation@example" ## The server logs in with a key.
+set system syslog file changes change-log info ## Every change to the configuration, with the user.
+set system syslog host 10.0.9.10 change-log info ## The same on the syslog server.
+set system archival configuration transfer-on-commit ##! Copies the configuration away after every commit.
+set system archival configuration archive-sites "scp://backup@10.0.9.20/configs" ##! Where to. The router needs a key or a password for this server.
+note: Junos has all of this built in. Changes collect in a candidate, show | compare is the diff, commit check is the dry run, and the last 50 versions are kept: rollback 1 is the one before the current.
+note: commit confirmed 5 goes back after five minutes unless a second commit follows. Without a number, it waits ten.
+note: A commit is all or nothing. A half configured router, as in the second figure, doesn’t happen.
+verify: show system commit ## The versions, with time, user and method.
+verify: show configuration | compare rollback 1 ## What the last commit changed.
+== eos
+management api http-commands ## The interface that Ansible and Python libraries use, on HTTPS port 443.
+   no shutdown ## Off by default.
+username automation privilege 15 role network-admin secret Change-me-8 ##! A user of its own.
+logging host 10.0.9.10 ## EOS logs a message whenever someone configures it from a terminal, or commits a session.
+note: configure session NAME opens a candidate. show session-config diffs is the dry run. commit applies all of it or nothing.
+note: commit timer 00:05:00 takes the change back after five minutes. Confirm with configure session NAME commit from a new login.
+note: To go back later, keep a copy with copy running-config flash:before and return to it with configure replace flash:before.
+verify: show configuration sessions ## Open sessions, and any that wait for a commit.
+verify: show running-config diffs ## What differs from the saved configuration.

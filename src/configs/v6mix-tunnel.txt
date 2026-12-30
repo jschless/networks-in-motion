@@ -1,0 +1,40 @@
+title: IPv6 through an IPv4-only network
+intro: This is R1 from the tunnel figure, with a manual tunnel, IP protocol 41. R2 has the same lines with the addresses swapped. Use a tunnel to bridge a gap for a while, not as the final design.
+== ios
+ipv6 unicast-routing ## Off by default. Without it, the router doesn’t forward IPv6.
+interface Tunnel0
+ ipv6 address 2001:DB8:FFFF::1/64 ## The network inside the tunnel. It needs no IPv4 address.
+ ipv6 mtu 1480 ## 1500 minus the 20-byte IPv4 header. Lower it if the IPv4 path is smaller. With GRE it would be 1476.
+ ipv6 tcp adjust-mss 1420 ## The MTU minus 60, for the IPv6 and TCP headers. The IPv4 command doesn’t touch IPv6. It helps TCP only, so ICMPv6 still has to pass.
+ ipv6 traffic-filter TUNNEL6-IN in ## What comes out of the tunnel is outside traffic. Your IPv4 filters never saw what was in it.
+ tunnel source GigabitEthernet0/1 ## The interface whose IPv4 address goes into the new header.
+ tunnel destination 198.51.100.2 ## R2’s IPv4 address.
+ tunnel mode ipv6ip ## IPv6 directly in IPv4. Without this line, the tunnel is GRE. Both ends have to use the same mode.
+ipv6 access-list TUNNEL6-IN ## Two lines, and the hidden deny after them. Neighbor discovery is permitted for you.
+ permit icmp any any packet-too-big ## From any source, because the message comes from a router on the way and not from the other end.
+ permit ipv6 2001:DB8:99::/64 2001:DB8:10::/64 ## The servers behind R2, to this LAN. Tighten this to your own policy.
+ipv6 route 2001:DB8:99::/64 Tunnel0 ## The network behind R2. A routing protocol works too.
+ip route 198.51.100.2 255.255.255.255 203.0.113.2 ## Keeps the tunnel’s own destination outside the tunnel.
+note: Any IPv4 filter on the way has to permit protocol 41 between the two ends, and from nowhere else.
+note: The interface says up/up as soon as R1 has a route to the destination. That says nothing about R2 or about filters. Watch the tunnel with a ping or IP SLA over IPv6.
+verify: show interfaces Tunnel0 ## The line “Tunnel protocol/transport” has to match on both ends.
+verify: show ipv6 interface Tunnel0 ## The IPv6 MTU and the filter that is applied.
+verify: ping 2001:DB8:99::80 size 1480 ## The largest packet that fits. The default size of 100 bytes proves very little.
+== junos
+set interfaces ip-0/0/0 unit 0 tunnel source 203.0.113.1 ## The ip interface puts IP directly in IP. For GRE you would use gr-0/0/0. An SRX has both. An MX router first needs tunnel-services under chassis.
+set interfaces ip-0/0/0 unit 0 tunnel destination 198.51.100.2 ## R2’s IPv4 address.
+set interfaces ip-0/0/0 unit 0 family inet6 address 2001:db8:ffff::1/64 ## Family inet6 makes this IPv6 in IPv4.
+set interfaces ip-0/0/0 unit 0 family inet6 mtu 1480 ## 1500 minus 20. Set it here instead of trusting the platform’s default.
+set interfaces ip-0/0/0 unit 0 family inet6 filter input TUNNEL6-IN ## Checks what comes out of the tunnel.
+set firewall family inet6 filter TUNNEL6-IN term TOO-BIG from next-header icmp6 ## The errors that path MTU discovery needs.
+set firewall family inet6 filter TUNNEL6-IN term TOO-BIG from icmp-type packet-too-big ## From any source, because a router on the way sends it.
+set firewall family inet6 filter TUNNEL6-IN term TOO-BIG then accept ## Accepts and stops.
+set firewall family inet6 filter TUNNEL6-IN term SERVERS from source-address 2001:db8:99::/64 ## The network behind R2.
+set firewall family inet6 filter TUNNEL6-IN term SERVERS from destination-address 2001:db8:10::/64 ## This LAN.
+set firewall family inet6 filter TUNNEL6-IN term SERVERS then accept ## Everything else meets the hidden discard at the end.
+set routing-options rib inet6.0 static route 2001:db8:99::/64 next-hop ip-0/0/0.0 ## IPv6 routes live in their own table, inet6.0.
+set routing-options static route 198.51.100.2/32 next-hop 203.0.113.2 ## Keeps the tunnel’s destination out of the tunnel.
+note: On an SRX, also put ip-0/0/0.0 into a security zone and write a policy for it. Older releases drop IPv6 in flow mode until you turn it on.
+verify: show interfaces ip-0/0/0 ## The tunnel header line, the MTU and the counters.
+verify: show route table inet6.0 2001:db8:99::/64 ## Has to point to ip-0/0/0.0.
+== eos none: Arista documents plain GRE tunnels for IPv4. Its pages disagree about IPv6 inside them. One says that IPv6 is supported with limits, another that the hardware doesn’t forward it. Check the release notes for your model before you plan with it. In a data center, IPv6 usually crosses an IPv4 underlay inside VXLAN instead, and that works for both.
