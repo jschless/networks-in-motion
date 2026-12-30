@@ -31,7 +31,7 @@ set services rpm probe HQ test PING destination-interface ge-0/0/1.0 ## Goes wit
 set services rpm probe HQ test PING next-hop 10.0.12.2 ## Pins the probe to the primary path, so no host route is needed.
 set services ip-monitoring policy WAN match rpm-probe HQ ## Watches the probe.
 set services ip-monitoring policy WAN then preferred-route route 0.0.0.0/0 next-hop 10.0.13.3 ## While the probe fails, adds a better default to R3. It is withdrawn when the probe recovers.
-note: IP monitoring is a feature of SRX firewalls. It works the other way around from IOS: the primary stays where it is, and a better route is added on top. On other Junos routers, use BFD, or an event script that reacts to RPM.
+note: IP monitoring is a feature of SRX firewalls. It works the other way around from IOS: the primary stays where it is, and a better route is added on top. On MX, a static route can depend on RPM probes through rpm-tracking, from 18.4R1. Elsewhere, use BFD, or an event script that reacts to RPM.
 verify: show services rpm probe-results ## Round-trip times and losses.
 verify: show services ip-monitoring status ## The policy’s state, and whether its route has been applied.
 verify: show route 0.0.0.0/0 exact ## Every candidate, with an asterisk on the active one.
