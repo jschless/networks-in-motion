@@ -60,5 +60,5 @@ test('sealed and opened tunnel packets have the same size, label and outer mark'
 test('packets', { skip: T.missing }, () => {
   const all = [...new Map(list().map(p => [p.bytes.join(), p])).values()]; T.wellFormed(all);
   const text = T.judge(all), has = T.has(text);
-  has(/Handshake Type: Client Hello|Handshake Type: 1\b/i); has(/Handshake Type: Server Hello|Handshake Type: 2\b/i); has(/0xc030/i); has(/12426/); has(/20346/); has(/203\.0\.113\.10/); has(/Epoch: 1\b/i); has(/10\.90\.2\.2/); has(/EF PHB|DSCP: 46/i);
+  has(/Handshake Type: Client Hello|Handshake Type: 1\b/i); has(/Handshake Type: Server Hello|Handshake Type: 2\b/i); has(/0xc030/i); has(/12426/); has(/20346/); has(/203\.0\.113\.10/); has(/Epoch: 1\b/i); has(/10\.90\.2\.2/); has(/EF PHB|DSCP: EF|DSCP: 46/i);
 });
