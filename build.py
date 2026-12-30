@@ -81,8 +81,9 @@ def inner(page, pages):
         body = KEY + page["body"]
     else:
         by = {p["name"]: p for p in pages}
-        item = lambda p: f'<li><a class="{p["plane"]}" href="{p["name"]}.html"><b>{html.escape(p["short"])}</b><span>{p["blurb"]}</span></a></li>'
-        toc = "".join(f'<h2>{part["part"]}</h2><ul class="toc">{"".join(item(by[c]) for c in part["chapters"] if c in by)}</ul>' for part in PARTS if any(c in by for c in part["chapters"]))
+        item = lambda c: f'<li><a class="{by[c]["plane"]}" href="{c}.html"><i>{ORDER.index(c)}</i>{html.escape(by[c]["short"])}</a></li>'
+        toc = "".join(f'<div><h2>{part["part"]}</h2><ol>{"".join(item(c) for c in part["chapters"] if c in by)}</ol></div>' for part in PARTS if any(c in by for c in part["chapters"]))
+        toc = f'<div class="toc">{toc}</div>'
         body = page["body"].replace("{{toc}}", toc)
     leaves = f'<footer class="band"><h3>What the figures leave out</h3><p style="margin-top:8px">{page["leaves"]}</p></footer>' if page.get("leaves") else ""
     return f'''<header class="band {page["plane"]}"><nav class="top" aria-label="Page">{home}{nav}</nav>

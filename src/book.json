@@ -71,5 +71,23 @@
    "l3vpn",
    "evpn"
   ]
+ },
+ {
+  "part": "Controllers and automation",
+  "chapters": [
+   "apis",
+   "automation",
+   "sdwan",
+   "sdaccess"
+  ]
+ },
+ {
+  "part": "The whole network",
+  "chapters": [
+   "v6route",
+   "v6mix",
+   "design",
+   "trouble"
+  ]
  }
 ]

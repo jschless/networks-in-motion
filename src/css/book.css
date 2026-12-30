@@ -133,10 +133,13 @@ summary{cursor:pointer;padding:8px 4px;font-size:15px;border-bottom:1px solid va
 /* Site */
 .next{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between;margin-top:48px;padding-top:20px;border-top:2px solid var(--ink);font-size:18px;font-weight:600}
 .next a{padding-block:8px}
-.toc{list-style:none;margin:0;padding:0}
-.toc a{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:4px 32px;padding:18px 20px;margin-bottom:8px;text-decoration:none;color:#fff;background:var(--field)}
-.toc a.data{background:var(--field2)}.toc a:hover b,.toc a:focus-visible b{text-decoration:underline;text-underline-offset:4px}.toc b{font-size:22px;line-height:1.2}
-@media(max-width:600px){.toc a{grid-template-columns:minmax(0,1fr)}}
+/* contents: one line per chapter, parts side by side. The number's color is the plane. */
+.toc{columns:3 270px;column-gap:40px}.toc div{break-inside:avoid;margin-bottom:28px}
+.toc h2{font-size:19px;line-height:1.25;margin:0 0 6px;padding-bottom:6px;border-bottom:2px solid var(--ink)}
+.toc ol{list-style:none;margin:0;padding:0}.toc a{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:center;padding:4px 0;line-height:1.3;color:inherit;text-decoration:none}
+.toc a:hover,.toc a:focus-visible{text-decoration:underline;text-underline-offset:4px}
+.toc i,.planes i{font-style:normal;font-size:14px;font-weight:700;line-height:24px;text-align:center;color:#fff;background:var(--field)}.toc .data i,.planes .data{background:var(--field2)}
+.planes{display:flex;flex-wrap:wrap;gap:8px 28px}.planes i{display:inline-block;width:30px;height:24px;margin-right:10px;vertical-align:middle}
 .scroll table{min-width:600px}
 
 /* Annotated configuration: the line on the left, what it does on the right. */
@@ -148,7 +151,6 @@ summary{cursor:pointer;padding:8px 4px;font-size:15px;border-bottom:1px solid va
 .cl span:empty{display:none}
 code{font-family:"Atkinson Hyperlegible Mono",Menlo,Consolas,monospace;font-size:14px;line-height:1.5}
 @container(min-width:820px){.cl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:baseline}.cl:hover{background:var(--bg)}}
-.toc+h2{margin-top:36px}
 
 /* Wireless: a floor plan with coverage, and the strip of channels under it. */
 .floor,.band5{display:block;width:100%}.floor{touch-action:pan-y}
