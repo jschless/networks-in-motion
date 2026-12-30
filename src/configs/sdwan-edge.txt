@@ -1,0 +1,50 @@
+title: An edge router with two transports
+intro: This is E1 in controller mode, with biz-internet on the first interface and mpls on the second. Site 100, VPN 10. The addresses are the ones in the figures.
+== ios
+system ##! Who this router is in the overlay.
+ system-ip 10.255.0.1 ##! Its name, written like an address. It has to be unique, and nothing needs a route to it.
+ site-id 100 ##! Routers with the same number count as one site and build no tunnels to each other by default.
+ organization-name "example-net 4711" ##! Must be identical everywhere, spaces included. It is compared with the certificates.
+ vbond 192.0.2.10 port 12346 ##! The Validator, by address or DNS name. The only controller that you enter here.
+vrf definition 10 ## VPN 10 is a VRF with the number as its name.
+ rd 1:10 ## Needed by IOS XE. It isn’t sent anywhere in OMP.
+ address-family ipv4
+interface GigabitEthernet0/0/0
+ ip address 10.0.1.2 255.255.255.0 ## The internet side, in the global table. This is VPN 0.
+ no shutdown ## Routed ports start shut down.
+interface GigabitEthernet0/0/1
+ ip address 10.90.1.2 255.255.255.0 ## The MPLS side, also VPN 0.
+ no shutdown ## The second transport.
+interface GigabitEthernet0/0/2
+ vrf forwarding 10 ## The LAN belongs to VPN 10. Enter this before the address, because it removes one that is already there.
+ ip address 10.10.1.1 255.255.255.0 ## A’s default gateway.
+ no shutdown ## The LAN port.
+interface Tunnel0
+ ip unnumbered GigabitEthernet0/0/0 ## The tunnel borrows the interface’s address.
+ tunnel source GigabitEthernet0/0/0 ## One tunnel interface for each transport, not for each site.
+ tunnel mode sdwan ##! No destination and no key. Both come from OMP.
+interface Tunnel1
+ ip unnumbered GigabitEthernet0/0/1 ## The same for MPLS.
+ tunnel source GigabitEthernet0/0/1 ## It has to match an interface under sdwan below, or the commit fails.
+ tunnel mode sdwan ##! As above.
+ip route 0.0.0.0 0.0.0.0 10.0.1.1 ## The way to the controllers and to other sites’ public addresses.
+ip route 0.0.0.0 0.0.0.0 10.90.1.1 ## Each transport needs its own way out, because a tunnel leaves by the interface it is tied to.
+sdwan ##! What makes an interface a TLOC.
+ interface GigabitEthernet0/0/0 ## The internet side.
+  tunnel-interface ##! Builds control connections and data tunnels here. It also blocks most other traffic to the router on this port.
+   encapsulation ipsec ##! ESP in UDP. GRE is the other choice and doesn’t encrypt.
+   color biz-internet ##! A public color, so other sites use the address after NAT.
+ interface GigabitEthernet0/0/1 ## The MPLS side.
+  tunnel-interface ##! The second TLOC.
+   encapsulation ipsec ##! Encrypted here too. A private network isn’t a secret one.
+   color mpls restrict ##! A private color. With restrict, it tries tunnels only to other mpls TLOCs.
+note: Changes in controller mode take effect with commit, not line by line. If the Manager controls the router, it refuses changes at the command line, so change the template.
+note: OMP announces connected and static routes by default, and OSPF routes within the domain. OSPF external, BGP and EIGRP routes have to be switched on.
+note: Three timers from this chapter are set in the same place: BFD per color, the app-route poll interval and multiplier, and OMP graceful restart. Set the poll interval to 2 minutes and the multiplier to 5 unless you have a reason not to.
+verify: show sdwan control connections ## vsmart and vmanage are up. A missing vbond is normal.
+verify: show sdwan control connections-history ## Why a session failed. Read the local error and the remote error.
+verify: show sdwan bfd sessions ## One line for each tunnel. Look at the state and at how often it changed.
+verify: show sdwan omp routes vpn 10 ## C,I,R is in use. Inv,U has no working tunnel to its TLOC.
+verify: show ip route vrf 10 ## OMP routes are marked m and have the administrative distance 251.
+== junos none: Junos routers don’t join this overlay. Juniper’s own SD-WAN is run from the Mist cloud (WAN Assurance) with Session Smart Routers or SRX firewalls at the sites. You describe networks, applications and paths there, and the cloud writes the configuration.
+== eos none: EOS doesn’t join this overlay either. Arista builds one with BGP: routers send their paths to route reflectors, called pathfinders, and path selection then balances over the transports. CloudVision writes the configuration. The DMVPN chapter mentions the simpler form, AutoVPN.

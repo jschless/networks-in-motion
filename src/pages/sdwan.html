@@ -1,0 +1,138 @@
+<!--{"plane": "ctl", "title": "SD-WAN", "short": "SD-WAN", "blurb": "How branch routers get their configuration, routes and keys from controllers, how voice leaves a bad path, and what still works when the controllers are gone.", "lead": "A WAN where the routers forward and measure, and a few controllers tell them what they need to know. Most faults become easy once you know which of the two is broken.", "leaves": "One product is shown, Cisco Catalyst SD-WAN. Cisco doesn’t publish the format of OMP or of its BFD packets, so their contents are described and the packets are shown sealed, with an invented size. The certificate, NAT and list checks take more messages than the figure draws. The tunnel packets use the standard ESP layout for AES-GCM and the MPLS-in-IP protocol number from RFC 4023. Cisco’s own layout may differ by a few bytes, and some BFD packets carry an extra trailer that isn’t shown. Only traffic from A to B is followed, and E2 makes its own decisions for the way back. Measured values are kept constant during a fault, and real ones scatter. In the overlay figure there is one Controller, while a real network has at least two. Enhanced application-aware routing is described but not modeled. Device output is shortened, imitates the real commands and hasn’t been compared with a device.", "scripts": ["tunnel", "labels", "sdwan", "sdwan-packets", "figs/sdwan-join", "figs/sdwan-routes", "figs/sdwan-sla"]}-->
+<section id="sdwan-parts" data-nav="Joining"><h2>A router joins with one address and a certificate</h2>
+<p>SD-WAN (software-defined wide area network) isn’t a protocol but a kind of product: tunnels over any transport, run from a central place. Every vendor builds it differently. This chapter follows Cisco Catalyst SD-WAN, because it is the one in the Cisco exams, and compares it to others at the end. It moves the control plane out of the branch routers and into three kinds of controller.</p>
+<div class="scroll"><table><thead><tr><th scope="col">Part</th><th scope="col">Older name</th><th scope="col">What it does</th><th scope="col">Seen in the figures as</th></tr></thead><tbody>
+<tr><th scope="row">Manager</th><td>vManage</td><td>Holds every configuration and policy. The web page and the API</td><td>MGR</td></tr>
+<tr><th scope="row">Controller</th><td>vSmart</td><td>Passes routes and keys between sites and applies policy to them</td><td>CTL</td></tr>
+<tr><th scope="row">Validator</th><td>vBond</td><td>The first contact. Checks who is calling and says where the others are</td><td>VAL</td></tr>
+<tr><th scope="row">WAN Edge</th><td>cEdge, vEdge</td><td>The router at a site. Builds the tunnels and forwards the packets</td><td>E1, E2, HUB</td></tr></tbody></table></div>
+<p>The older names are still in the command line and in many exam questions.</p>
+<figure aria-labelledby="sdwan-join-t">
+  <div class="fighead" id="sdwan-join-set"><h3 id="sdwan-join-t">Bring up E1 <small>Figure [[fig:sdwan-join]]. Pick what goes wrong. Then read the connection history below the diagram.</small></h3>
+<fieldset><legend>On the way in</legend><div class="seg-ctl">
+<label><input type="radio" name="sdwan-join-fault" id="sdwan-join-fault0" value="none" checked><span>Works</span></label>
+<label><input type="radio" name="sdwan-join-fault" id="sdwan-join-fault1" value="udp"><span>UDP blocked</span></label>
+<label><input type="radio" name="sdwan-join-fault" id="sdwan-join-fault2" value="org"><span>Wrong organization</span></label>
+<label><input type="radio" name="sdwan-join-fault" id="sdwan-join-fault3" value="clock"><span>Wrong clock</span></label>
+<label><input type="radio" name="sdwan-join-fault" id="sdwan-join-fault4" value="list"><span>Not on the list</span></label>
+</div></fieldset></div>
+  <div class="body" id="sdwan-join"></div>
+  <figcaption>E1 is 10.0.1.2 on its internet interface, behind a router that does NAT to 203.0.113.10. VAL is 192.0.2.10, MGR is 192.0.2.20 and CTL is 192.0.2.30. The steps are evenly spaced. Several real messages are drawn as one.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>Three things have to match before anything else happens: a certificate that chains to a root the other side trusts, the same organization name, and a place on the list of permitted routers. The check goes both ways and is repeated with each controller. A stolen router is shut out by marking its certificate invalid in the Manager.</p><p>The sessions use DTLS on UDP port 12346, or TLS on TCP port 23456 to the Manager and Controller if you choose it. The Validator speaks only DTLS.</p></div>
+<dl><dt>Read the error, then the column</dt><dd>DCONFAIL means that no DTLS session came up, so look at routes and firewalls. CTORGNMMIS is the organization name. CRTVERFL is a certificate that failed, often because of the clock. BIDNTVRFD is a router that the controllers don’t have on their list. An error in the local column was found by this router, and one in the remote column by the other side.</dd>
+<dt>Five ports, not one</dt><dd>Port hopping makes a router try 12346, 12366, 12386, 12406 and 12426. A firewall that permits only the first one works until the day a router hops.</dd></dl></div>
+<div class="check"><h3>A new branch router shows no control connections. The history repeats DCONFAIL as the local error for 192.0.2.10. What do you check first?</h3><div>
+<button type="button" data-why="Those are compared after the DTLS session has started. They have errors of their own, such as CRTVERFL and CTORGNMMIS.">The certificate and the organization name</button>
+<button type="button" data-ok data-why="The handshake never finished. Packets are lost on the way out or on the way back. Capture on the outside interface to see which.">UDP 12346 and the route to the Validator</button>
+<button type="button" data-why="The Validator looks at the list after it has seen the router’s certificate, and it never got that far.">The list of permitted routers in the Manager</button></div><output></output></div>
+</section>
+<section id="sdwan-omp" data-nav="Routes"><h2>A route points to a TLOC, and BFD says if it works</h2>
+<p>In an ordinary network the next hop is an address. Here it is a transport locator (TLOC): the system IP of a router, a color that names the transport, and the encapsulation. A router with two transports has two TLOCs. The Overlay Management Protocol (OMP) carries both kinds of information, the networks behind a site and the TLOCs that lead to it.</p>
+<figure aria-labelledby="sdwan-routes-t">
+  <div class="fighead" id="sdwan-routes-set"><h3 id="sdwan-routes-t">From a new route to a packet <small>Figure [[fig:sdwan-routes]]. Choose the policy and the colors, then break something. Click a router, the Controller or a provider to see its view.</small></h3>
+<fieldset><legend>Policy on the Controller</legend><div class="seg-ctl">
+<label><input type="radio" name="sdwan-routes-policy" id="sdwan-routes-policy0" value="mesh" checked><span>Full mesh</span></label>
+<label><input type="radio" name="sdwan-routes-policy" id="sdwan-routes-policy1" value="hub"><span>Hub and spoke</span></label>
+</div></fieldset><fieldset><legend>Colors</legend><div class="seg-ctl">
+<label><input type="radio" name="sdwan-routes-color" id="sdwan-routes-color0" value="open" checked><span>Any to any</span></label>
+<label><input type="radio" name="sdwan-routes-color" id="sdwan-routes-color1" value="restrict"><span>Restrict</span></label>
+</div></fieldset><fieldset><legend>Failure</legend><div class="seg-ctl">
+<label><input type="radio" name="sdwan-routes-fail" id="sdwan-routes-fail0" value="none" checked><span>None</span></label>
+<label><input type="radio" name="sdwan-routes-fail" id="sdwan-routes-fail1" value="mpls"><span>MPLS at E2</span></label>
+<label><input type="radio" name="sdwan-routes-fail" id="sdwan-routes-fail2" value="split"><span>MPLS at E1, internet at E2</span></label>
+<label><input type="radio" name="sdwan-routes-fail" id="sdwan-routes-fail3" value="ctl"><span>Controller</span></label>
+</div></fieldset></div>
+  <div class="body" id="sdwan-routes"></div>
+  <figcaption>A is 10.10.1.10 and B is 10.10.2.20, both in VPN 10. Yellow is the way of the next packet from A to B. The table lists only E1’s tunnels to the router that is the next hop. The axis counts steps until the failure and gives the time after it. The hold time of 60 seconds is the older default. Newer Manager versions use 300.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>Three kinds of OMP route</dt><dd>OMP routes are the networks of a site, learned from connected, static, OSPF or BGP routes. TLOC routes describe each attachment: private and public address, color, preference and more. Service routes announce something like a firewall, so that others can send traffic through it.</dd>
+<dt>What the Controller does</dt><dd>It chooses the best routes and passes them on, as a BGP route reflector does. It also passes on the keys, which BGP never did. It never carries a data packet.</dd></dl>
+<dl><dt>Known isn’t usable</dt><dd><code>C,I,R</code> means chosen, installed and resolved. <code>Inv,U</code> means invalid, because the TLOC is unresolved: no tunnel to it is up. If a prefix has only that status, the control plane is fine and you should look at BFD.</dd>
+<dt>Segments</dt><dd>A VPN here is a VRF. VPN 0 holds the transports and VPN 512 the management port. The rest are yours. A label in each packet names the VPN, and the edge router reads it after decryption. Nothing leaks between VPNs unless a policy says so.</dd></dl></div>
+<h3 style="margin-top:18px">IPsec without IKE</h3>
+<div class="two" style="margin-top:18px"><div><p>With IKE, each pair of routers negotiates its own keys. For 200 routers with two transports, that is a lot of negotiation. Here each router makes up a key for each of its TLOCs and gives it to the Controller. Everybody who should reach that TLOC gets the key and uses it to encrypt. A new site can send as soon as it has heard from the Controller. By default, new keys are made every 24 hours.</p></div>
+<div><p>The price is trust in the Controller, which sees the keys, and one key shared by all senders to a TLOC. Pairwise keys, an option, give each pair its own key and still travel over OMP. The tunnel itself is ESP inside UDP, so it passes through NAT like the ESP in the chapter GRE and IPsec.</p></div></div>
+<div class="check"><h3>E1 has the route 10.10.2.0/24 twice, both with status Inv,U. OMP to the Controller is up. Where do you look next?</h3><div>
+<button type="button" data-ok data-why="The route arrived, so the control plane did its job. It is invalid because no tunnel to its TLOCs works. Check whether the two sites have a color in common, whether UDP between them is blocked, and what NAT does.">At the BFD sessions to E2’s TLOCs</button>
+<button type="button" data-why="If E2 didn’t announce the network, E1 wouldn’t have the route at all.">At the redistribution into OMP on E2</button>
+<button type="button" data-why="OMP is up, and a timer that hasn’t run out changes nothing.">At the hold time of OMP</button></div><output></output></div>
+</section>
+<section id="sdwan-gone" data-nav="Lost controllers"><h2>What still works without the controllers</h2>
+<p>Try the failure “Controller” in figure [[fig:sdwan-routes]]. The answer to “what if the controllers are down?” depends on which one, and for how long.</p>
+<div class="scroll"><table><thead><tr><th scope="col">Lost</th><th scope="col">Still works</th><th scope="col">Stops</th></tr></thead><tbody>
+<tr><th scope="row">Manager</th><td>All traffic, routes, keys and policy that is already in place</td><td>Changes, monitoring and the API</td></tr>
+<tr><th scope="row">Validator</th><td>Everything that is connected</td><td>New routers, and routers that have to find the controllers again after a reboot</td></tr>
+<tr><th scope="row">All Controllers</th><td>Traffic, BFD, failover and application-aware routing, until graceful restart ends after 12 hours by default</td><td>New routes, route withdrawals, new keys and changes of central policy</td></tr>
+<tr><th scope="row">All of them, and E1 reboots</th><td>Nothing between E1 and other sites</td><td>E1 comes back without routes and keys, and has nobody to ask</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><dl><dt>You can stretch the 12 hours</dt><dd>The graceful restart timer can go up to 7 days. The keys have to live at least as long, because new ones can’t be handed out. Cisco’s advice is a rekey time of twice the graceful restart time.</dd></dl>
+<dl><dt>Stale is the danger</dt><dd>During graceful restart a router trusts what it last heard. A network that moved to another site is still sent to the old one. That is a good trade for some hours and a bad one for a week.</dd></dl></div>
+</section>
+<section id="sdwan-aar" data-nav="Path quality"><h2>Leaving a bad path takes longer than leaving a dead one</h2>
+<p>BFD does two jobs on every tunnel. A run of missing Hellos means that the path is dead. The share of missing Hellos and the time they take say how good it is. Application-aware routing compares those numbers to a service level (SLA) for each kind of traffic. The two jobs run at very different speeds.</p>
+<figure aria-labelledby="sdwan-sla-t">
+  <div class="fighead" id="sdwan-sla-set"><h3 id="sdwan-sla-t">Make MPLS worse <small>Figure [[fig:sdwan-sla]]. Voice prefers mpls. Change the fault, then the polling. The last choice matters only if both networks are bad.</small></h3>
+<fieldset><legend>Fault</legend><div class="seg-ctl">
+<label><input type="radio" name="sdwan-sla-fault" id="sdwan-sla-fault0" value="dead"><span>Dead</span></label>
+<label><input type="radio" name="sdwan-sla-fault" id="sdwan-sla-fault1" value="loss" checked><span>5% loss</span></label>
+<label><input type="radio" name="sdwan-sla-fault" id="sdwan-sla-fault2" value="slow"><span>200 ms</span></label>
+<label><input type="radio" name="sdwan-sla-fault" id="sdwan-sla-fault3" value="blip"><span>One lost Hello</span></label>
+<label><input type="radio" name="sdwan-sla-fault" id="sdwan-sla-fault4" value="both"><span>5% loss on both</span></label>
+</div></fieldset><fieldset><legend>Poll interval and multiplier</legend><div class="seg-ctl">
+<label><input type="radio" name="sdwan-sla-timers" id="sdwan-sla-timers0" value="600x6" checked><span>10 min × 6</span></label>
+<label><input type="radio" name="sdwan-sla-timers" id="sdwan-sla-timers1" value="120x5"><span>2 min × 5</span></label>
+<label><input type="radio" name="sdwan-sla-timers" id="sdwan-sla-timers2" value="10x6"><span>10 s × 6</span></label>
+</div></fieldset><fieldset><legend>If no tunnel is good enough</legend><div class="seg-ctl">
+<label><input type="radio" name="sdwan-sla-miss" id="sdwan-sla-miss0" value="any" checked><span>Use any</span></label>
+<label><input type="radio" name="sdwan-sla-miss" id="sdwan-sla-miss1" value="backup"><span>Backup color</span></label>
+<label><input type="radio" name="sdwan-sla-miss" id="sdwan-sla-miss2" value="strict"><span>Strict</span></label>
+</div></fieldset></div>
+  <div class="body" id="sdwan-sla"></div>
+  <figcaption>BFD sends one Hello a second and gives up after 7, which are the defaults. So are 10 minutes and 6. Every twentieth Hello is lost in the 5% fault. The fault starts right after a poll, which is the worst moment. The steps are evenly spaced, and the axis gives the time since the fault began.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p>The router adds up its Hellos for one poll interval, then takes the mean over as many intervals as the multiplier says. The defaults look back over one hour. With 5% loss, voice stays on the bad path for 20 minutes. With 200 ms of latency it stays for 50, because five good polls hide the bad ones. Users call long before that.</p><p>2 minutes and 5 is a common compromise. It is a rule of thumb. For the same faults it takes 4 and 8 minutes.</p></div>
+<div><p>Why not poll every 10 seconds? Then the whole window has 60 Hellos, and a single lost one is 1.67%, over a limit of 1%. Voice moves because of nothing, and moves back a minute later. Try “One lost Hello” with each setting. If you shorten the poll interval, you measure less, not only sooner.</p><p>Releases from 17.12 and 20.12 on have enhanced application-aware routing. It counts data packets instead of Hellos, so it has far more samples and can react within 10 to 60 seconds. If the other end lacks it, BFD goes on measuring as before.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>Strict is rarely what you want</dt><dd>It drops traffic when no tunnel meets the SLA. That suits an application that must never use the internet, and it turns bad calls into no calls. It can’t be combined with a backup color.</dd>
+<dt>A preferred color is a wish</dt><dd>It counts only while that color meets the SLA. If another color does and the preferred one doesn’t, traffic moves.</dd></dl>
+<dl><dt>The probe is in another class</dt><dd>BFD is marked CS6, so the provider may carry it in its best queue while voice or file transfers wait in another. The tunnel then looks healthy and the application doesn’t. App probe classes send Hellos in the class that you want to measure.</dd>
+<dt>Two directions</dt><dd>Each router chooses for the packets it sends. A call can use mpls one way and the internet the other way, which confuses a stateful firewall between them.</dd></dl></div>
+<div class="check"><h3>Users complain about voice for 15 minutes. The MPLS path loses 5% of its packets, BFD is up and the timers are at their defaults. Why hasn’t voice moved?</h3><div>
+<button type="button" data-why="That is how a dead path is found. Quality is judged on a tunnel that is up.">BFD must go down first</button>
+<button type="button" data-ok data-why="After one poll, 30 of 3,600 Hellos were lost, or 0.83%. The next poll, at 20 minutes, brings it to 1.67%. See figure [[fig:sdwan-sla]].">The mean over an hour is still under 1%</button>
+<button type="button" data-why="The policy came from the Controller earlier. E1 measures and decides alone, even if every Controller is down.">The Controller hasn’t sent a new route</button></div><output></output></div>
+</section>
+<section id="sdwan-policy" data-nav="Policy, NAT"><h2>Know where a policy runs</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Policy</th><th scope="col">Where it is applied</th><th scope="col">What it changes</th><th scope="col">Seen on the edge router</th></tr></thead><tbody>
+<tr><th scope="row">Control policy, centralized</th><td>On the Controller, to the OMP routes and TLOCs it receives or sends</td><td>Who can reach whom: hub and spoke, regions, extranets</td><td>No, only its result: missing or changed routes</td></tr>
+<tr><th scope="row">Application-aware and data policy, centralized</th><td>Written on the Controller, sent to the edge routers over OMP</td><td>Which tunnel a packet takes. Also NAT, QoS marks and service chains</td><td><code>show sdwan policy from-vsmart</code></td></tr>
+<tr><th scope="row">Localized policy</th><td>Part of the router’s configuration, from the Manager</td><td>Access lists, QoS queues and route policy toward OSPF or BGP</td><td>In the running configuration</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><dl><dt>The exam trap</dt><dd>“Centralized” means that the Controller has it, not that the Controller does the forwarding. If a branch lacks a route because of a control policy, no command on the branch shows the reason. Compare what the Controller received with what it advertised.</dd>
+<dt>The direction is the Controller’s</dt><dd>A control policy applied “out” to site 100 changes what site 100 hears. Applied “in”, it changes what the Controller accepts from site 100, and so what every other site hears.</dd></dl>
+<dl><dt>The default action rejects</dt><dd>A control policy ends in a hidden reject, like an access list. Write one that matches a single route, forget “default-action accept”, and all other routes and TLOCs disappear. The first sign is that every site goes quiet at once.</dd>
+<dt>Site ID decides more than names</dt><dd>Routers with the same site ID are one site: they build no tunnels to each other by default. A copied site ID therefore looks like two healthy branches that can’t reach each other.</dd></dl></div>
+<h3 style="margin-top:18px">Colors and NAT</h3>
+<div class="two" style="margin-top:18px"><div><p>A color is more than a label. Colors such as mpls, metro-ethernet and private1 to private6 are private. Two private colors build their tunnel with the private addresses. As soon as one end has a public color, such as biz-internet, public-internet or lte, both use the public addresses that the Validator reported. An internet interface behind NAT that is called private1 therefore gets no tunnel to any other private color, although its control connections are up.</p></div>
+<div><p>NAT decides whether two sites can meet. One end with a public address or a one-to-one NAT works with everything. If both ends are behind NAT, it depends on the type. Symmetric NAT uses a new port for each destination, so the port that the Validator saw is useless to others. Symmetric against symmetric fails, and symmetric against a port-restricted NAT usually does too. Give hubs a public address or one-to-one NAT, and let such pairs talk through a hub.</p></div></div>
+<div class="two" style="margin-top:18px"><dl><dt>Tried and never up</dt><dd>Without “restrict”, every color tries every other color. In a network where MPLS and the internet don’t meet, half the BFD sessions are down all the time, and a real failure hides among them.</dd></dl>
+<dl><dt>Size</dt><dd>The outer headers, ESP and the label take their share. IOS XE usually gives an IPsec tunnel an IP MTU of 1442 on a 1500-byte interface, and BFD tests which size gets through. Set the TCP MSS on the LAN side, as in the chapter GRE and IPsec.</dd></dl></div>
+<div class="check"><h3>A control policy with one sequence is applied out to all branches. It prefers one hub for 10.20.0.0/16. Minutes later the branches lose all other routes. What was forgotten?</h3><div>
+<button type="button" data-why="A second one would have applied the same policy, because the Manager sends it to all Controllers.">A second Controller</button>
+<button type="button" data-ok data-why="Everything that no sequence matches is rejected. Add “default-action accept”, and preview the policy before you activate it.">The default action</button>
+<button type="button" data-why="That limits which tunnels are tried. It doesn’t remove routes.">Restrict on the colors</button></div><output></output></div>
+</section>
+<section id="sdwan-compare" data-nav="Compare"><h2>The same job, done differently</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Question</th><th scope="col">DMVPN</th><th scope="col">Catalyst SD-WAN</th></tr></thead><tbody>
+<tr><th scope="row">Who knows the public addresses?</th><td>The hub, through NHRP, when a spoke asks</td><td>The Controllers, through OMP, before anybody asks</td></tr>
+<tr><th scope="row">Who carries routes?</th><td>EIGRP, OSPF or BGP inside the tunnel</td><td>OMP, next to the tunnels</td></tr>
+<tr><th scope="row">Keys</th><td>IKE between each pair</td><td>Made by each router and passed on over OMP</td></tr>
+<tr><th scope="row">Two transports</th><td>Two tunnels and routing metrics</td><td>Two colors, and a choice per application</td></tr>
+<tr><th scope="row">A path that is bad but not dead</th><td>IP SLA and policy routing, by hand</td><td>Measured on every tunnel</td></tr>
+<tr><th scope="row">The central part is lost</th><td>Shortcuts last until their hold time</td><td>Everything lasts until graceful restart ends</td></tr>
+<tr><th scope="row">What it costs</th><td>Nothing extra, and every router is set up by itself</td><td>Licenses and controllers to run or rent</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p>Other vendors make other choices. Juniper’s Session Smart Router builds no tunnels at all. It adds data to the first packets of a session and rewrites addresses after that, which saves the overhead. Fortinet uses IPsec tunnels with IKE between firewalls, health checks for quality, and shortcuts that resemble DMVPN phase 3.</p></div>
+<div><p>VeloCloud, which Arista bought in 2025, sends traffic through gateways in the cloud and can choose a link for each packet. Arista also has WAN routing on EOS, with BGP as its control plane. For any product, ask the same questions: who tells a router about the others, who makes the keys, how is quality measured, and what is left when the center is gone.</p></div></div>
+</section>
+<section id="sdwan-config" data-nav="Configure"><h2>Configure it</h2>
+<p>In practice the Manager builds all of this from templates or configuration groups. You should still be able to read it, because it is what you see when a branch is broken.</p>[[config:sdwan-edge]]
+[[config:sdwan-policy]]</section>
+<section id="sdwan-labs" data-nav="Labs"><h2>Now build the parts yourself</h2><p>The Cisco software needs a license, so these labs build the mechanisms on Linux and FRR. The commands differ. The ideas are the ones above.</p><ul class="labs"><li>[[nl:sdwan-concepts]]: two transports, a classifier and a probe, by hand. Add latency and see that a probe that only counts losses doesn’t notice.</li><li>[[nl:orchestrated-wan-overlay]]: a controller, certificates, two transports and policy versions. Publish a change and find out which sites have applied it.</li></ul></section>

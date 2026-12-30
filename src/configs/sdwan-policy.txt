@@ -1,0 +1,46 @@
+title: Voice prefers MPLS, branches talk through the hub
+intro: A centralized policy as the Controller holds it. Its command line isn’t IOS XE, although it looks similar. You would normally build this in the Manager, and a preview there shows the same text.
+== ios
+policy ##! Everything below lives on the Controller.
+ sla-class VOICE ##! The limits that a tunnel has to meet.
+  loss 1 ##! Percent.
+  latency 150 ##! Milliseconds.
+  jitter 30 ##! Milliseconds. These three are common targets for voice, not defaults.
+ app-route-policy VOICE-PATH ##! Sent to the edge routers, which apply it themselves.
+  vpn-list CORP ##! Only for traffic in these VPNs.
+   sequence 10 ##! The first match wins.
+    match ##! What to look for.
+     dscp 46 ##! EF, the usual mark for voice. An application list would work as well.
+    action ##! What to do with it.
+     sla-class VOICE preferred-color mpls ##! Use mpls while it meets the limits. Otherwise use any color that does.
+     backup-sla-preferred-color biz-internet ##! Used when no color meets them. Without it, voice spreads over all tunnels.
+ lists ##! Names for things that the policies refer to.
+  vpn-list CORP ##! Used above.
+   vpn 10 ## One VPN, but it can be a range.
+  site-list BRANCHES ##! Used by both policies.
+   site-id 100-200 ##! E1 and E2. Don’t let a hub fall into this range.
+  tloc-list HUB-TLOCS ##! The next hops that branches will get.
+   tloc 10.255.0.3 color mpls encap ipsec ##! HUB’s MPLS interface.
+   tloc 10.255.0.3 color biz-internet encap ipsec ##! HUB’s internet interface. Leave one out and that transport can’t be used to reach the hub.
+ control-policy HUB-ONLY ##! Stays on the Controller. It changes what the branches are told.
+  sequence 10 ##! First the TLOCs.
+   match tloc ##! TLOC routes are matched apart from ordinary routes.
+    site-list BRANCHES ##! TLOCs that came from a branch.
+   action reject ##! Without E2’s TLOCs, E1 can’t build a tunnel to it.
+  sequence 20 ##! Then the routes.
+   match route ##! The networks behind the sites.
+    site-list BRANCHES ##! Routes that came from a branch.
+   action accept ##! Pass them on, with a change.
+    set ##! The change.
+     tloc-list HUB-TLOCS ##! The next hop is now HUB.
+  default-action accept ##! Everything else, such as HUB’s own routes. If you leave this line out, all of it is rejected.
+apply-policy ##! Nothing works until it is applied.
+ site-list BRANCHES ##! To which sites.
+  app-route-policy VOICE-PATH ##! No direction. It always covers traffic from the LAN into the tunnels.
+  control-policy HUB-ONLY out ##! Out is the Controller’s point of view: what it sends to the branches.
+note: Change one line in the Manager and the whole policy is sent again to every Controller. There is only one active centralized policy, so two people can’t work on separate ones.
+verify: show running-config policy ## On the Controller: the whole text.
+verify: show sdwan policy from-vsmart ## On an edge router: the SLA class and the application-aware part. The control policy isn’t there, and that isn’t an error.
+verify: show sdwan app-route stats ## On an edge router: mean loss, latency and jitter for each tunnel, and which SLA classes it meets.
+== junos none: In Mist WAN Assurance, a traffic steering profile lists the paths for an application in order, and an application policy uses it. The cloud writes the rules for each router.
+== eos none: On EOS, a path selection policy gives an application a load balance group. The group holds the paths with their priority and the limits for loss, latency and jitter.
