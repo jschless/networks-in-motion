@@ -1,0 +1,41 @@
+title: MACsec between two switches with a pre-shared key
+intro: One side of the link from figure [[fig:dot1x-macsec]], here with AES-256. The other side gets the same lines with another key server priority. Both keys are invented, so make your own with a random generator.
+== ios
+key chain LINK-KEYS macsec ## A key chain of the MACsec kind. An ordinary key chain won’t do.
+ key 1000000000000000000000000000000000000000000000000000000000000000 ## The CKN, in hex. It has to be the same on both ends. A short name works between equal releases, but some pad it with zeros and some don’t. All 64 digits are safe.
+  cryptographic-algorithm aes-256-cmac ## Protects the MKA messages. It needs a key of 64 hex digits.
+  key-string 0011223344556677889900aabbccddeeff00112233445566778899aabbccddee ## The CAK. IOS stores it in the configuration, so turn on password encryption.
+mka policy LINK ##! How MKA behaves.
+ key-server priority 10 ##! The lower number becomes key server. The other switch can have 20.
+ macsec-cipher-suite gcm-aes-256 ##! The default is gcm-aes-128. The key server chooses the cipher, and the other end must support it.
+interface TenGigabitEthernet1/1/1
+ macsec network-link ##! MACsec toward another switch. The short form, macsec, is for hosts.
+ mka policy LINK ## Uses the policy above.
+ mka pre-shared-key key-chain LINK-KEYS ## Uses the key above. In a port channel, put these lines on each member port.
+note: Catalyst switches use must-secure on these links unless you say otherwise. From IOS XE 17.7, macsec access-control should-secure on the interface lets clear text through while there is no session. Some models don’t support it.
+note: To replace a key without an outage, give each key in the chain a lifetime and let the two overlap.
+verify: show mka sessions ## Status Secured and one peer. Init means that no valid message has come from the other end.
+verify: show macsec statistics interface Te1/1/1 ## Encrypted packets on one end have to appear as valid packets on the other.
+== junos
+set security macsec connectivity-association LINK security-mode static-cak ##! Pre-shared key. The mode dynamic is for keys from 802.1X.
+set security macsec connectivity-association LINK cipher-suite gcm-aes-256 ##! Without this line you get gcm-aes-128.
+set security macsec connectivity-association LINK pre-shared-key ckn 1000000000000000000000000000000000000000000000000000000000000000 ##! The CKN, up to 64 hex digits.
+set security macsec connectivity-association LINK pre-shared-key cak 0011223344556677889900aabbccddeeff00112233445566778899aabbccddee ##! The CAK. 64 hex digits for AES-256.
+set security macsec connectivity-association LINK mka key-server-priority 10 ##! The lower number becomes key server.
+set security macsec connectivity-association LINK replay-protect replay-window-size 0 ##! Replay protection is off until you configure it. 0 allows no frame out of order.
+set security macsec interfaces xe-0/1/0 connectivity-association LINK ##! Nothing happens until this line. It takes the physical interface, not a unit.
+note: Without a session, only EAPOL passes. The statement mka should-secure lets clear text through instead.
+verify: show security macsec connections ## The association, the cipher and both secure channels.
+verify: show security mka sessions ## The peer’s member identifier and a message number that keeps rising.
+== eos
+mac security ##! The MACsec settings of the switch.
+   profile LINK ##! One profile for each kind of link.
+      cipher aes256-gcm-xpn ##! XPN counts frames with 64 bits. The other end has to support the same cipher suite, so check this first between vendors.
+      key 1000000000000000000000000000000000000000000000000000000000000000 0 0011223344556677889900aabbccddeeff00112233445566778899aabbccddee ##! The CKN, then 0 for a key in clear text, then the CAK. A second key with the word fallback at the end keeps the link up if this one fails.
+      mka key-server priority 10 ##! The lower number becomes key server. The default is 16.
+interface Ethernet1
+   mac security profile LINK ## Turns it on for this port.
+note: If the key agreement fails, EOS goes on with the last SAK if it has one, and otherwise drops the traffic. The line traffic unprotected allow in the profile lets clear text through instead.
+note: MACsec needs hardware that can do it, and that differs by model and by port on every platform.
+verify: show mac security interface ## Controlled Port must say True, and a key must be in use.
+verify: show mac security participants ## One entry for each key, with the role: key server or not.

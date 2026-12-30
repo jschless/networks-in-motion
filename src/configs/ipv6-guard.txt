@@ -12,7 +12,7 @@ set forwarding-options access-security router-advertisement-guard interface ge-0
 note: The opposite is mark-interface trusted, for the port that leads to the router. You can also write a policy that accepts only certain source addresses or prefixes, and apply it to the VLAN.
 verify: show access-security router-advertisement statistics ## Counts what was forwarded and dropped, by port.
 == eos
-ipv6 access-list NO-RA ## We know of no RA guard policy in EOS, so an ACL on the port does the job.
+ipv6 access-list NO-RA ## We found no RA guard policy in EOS, so an ACL on the port does the job. Newer releases may also offer it through IPv6 address locking.
    deny icmpv6 any any 134 ## ICMPv6 type 134 is the router advertisement. This drops any that come in from the host.
    permit ipv6 any any ## Everything else passes, including neighbor discovery.
 interface Ethernet1

@@ -1,0 +1,51 @@
+title: IPv6 first-hop security on one access switch
+intro: S1 from figure [[fig:l2sec-raguard]]. Port 1 leads to a host, and port 24 to R1, which is the router and the DHCPv6 server. The uplink gets its policy first, because the host policy on that port cuts everyone off.
+== ios
+ipv6 nd raguard policy ROUTER ## RA Guard for the port that leads to the router.
+ device-role router ##! Router advertisements may come in here.
+ipv6 nd raguard policy HOSTS ## RA Guard for everything else.
+ device-role host ##! Drops router advertisements and redirects. This is also the default role.
+ipv6 dhcp guard policy SERVER ##! DHCPv6 Guard for the port that leads to the server.
+ device-role server ##! Advertise and Reply may come in here.
+ipv6 dhcp guard policy CLIENTS ##! DHCPv6 Guard for everything else.
+ device-role client ##! Drops what only a server sends. This is the default role.
+device-tracking policy UPLINK ## Device tracking (SISF) keeps the binding table and inspects neighbor discovery. Older releases call it ipv6 snooping.
+ trusted-port ##! What comes in here is believed, and it wins against an entry from a host port.
+device-tracking policy HOSTS ## For host ports. The security level is guard unless you change it, and that level drops unauthorized messages by itself.
+ limit address-count 10 ##! A limit on addresses per port. Be generous: one laptop easily has a link-local address, a stable one and several temporary ones.
+ipv6 source-guard policy SOURCES ##! Source guard, which checks data packets against the table.
+ permit link-local ##! Lets link-local sources through without an entry.
+interface GigabitEthernet0/24
+ ipv6 nd raguard attach-policy ROUTER ## The uplink first.
+ ipv6 dhcp guard attach-policy SERVER ## The same port, for DHCPv6.
+ device-tracking attach-policy UPLINK ## And for the table.
+interface GigabitEthernet0/1
+ ipv6 nd raguard attach-policy HOSTS ## No router lives here.
+ ipv6 dhcp guard attach-policy CLIENTS ## No server either.
+ device-tracking attach-policy HOSTS ## Starts to fill the table. Wait until it is complete before you add the next line.
+ ipv6 source-guard attach-policy SOURCES ## Turn this on last. It can’t be attached to a VLAN, only to ports.
+note: The old command ipv6 nd inspection went away in IOS XE 17.1. Device tracking does its job now.
+verify: show device-tracking database ## Every address with its MAC address, port and origin: ND or DH6. Look for hosts that are missing.
+verify: show ipv6 nd raguard policy HOSTS ## The ports that use the policy. The uplink must not be one of them.
+verify: show ipv6 dhcp guard policy ## The same question for DHCPv6.
+== junos
+set forwarding-options access-security router-advertisement-guard interface ge-0/0/1.0 mark-interface block ##! RA guard. Drops every router advertisement that comes in from the host.
+set forwarding-options access-security router-advertisement-guard interface ge-0/0/24.0 mark-interface trusted ##! The port that leads to R1.
+set vlans USERS vlan-id 10 ## Junos refers to the VLAN by this name.
+set vlans USERS forwarding-options dhcp-security group UPLINK overrides trusted ## R1 sits on an access port here, and those aren’t trusted by default. Trunk ports are.
+set vlans USERS forwarding-options dhcp-security group UPLINK interface ge-0/0/24.0 ## The port that belongs to the group.
+set vlans USERS forwarding-options dhcp-security neighbor-discovery-inspection ## Compares neighbor discovery with the table. It also turns on DHCPv6 snooping, which stops a rogue server and fills the table.
+set vlans USERS forwarding-options dhcp-security ipv6-source-guard ## Compares the source of data packets with the same table. Add it last. Not every model has it.
+note: The table comes from DHCPv6. A host that makes its own address isn’t in it, so with SLAAC these two checks cut honest hosts off. SLAAC snooping, from Junos 19.2 on some models, builds a table for those hosts. Check in the manual whether your model’s checks use it.
+verify: show dhcp-security ipv6 binding ## Address, MAC, VLAN and port of each client.
+verify: show access-security router-advertisement statistics ## What was forwarded and dropped, by port.
+== eos
+ipv6 access-list HOST-IN ## We found no RA guard policy in EOS, so an ACL on the host port does the first two jobs.
+   deny icmpv6 any any 134 ## ICMPv6 type 134 is the router advertisement.
+   deny udp any eq 547 any eq 546 ## What a DHCPv6 server sends to a client.
+   permit ipv6 any any ## Everything else, including the rest of neighbor discovery.
+interface Ethernet1
+   ipv6 access-group HOST-IN in ##! On host ports only. On the uplink, this ACL would silence R1.
+note: This ACL compares nothing with a table, so false neighbor advertisements and borrowed addresses still pass.
+note: Newer releases can extend address locking, from the first configuration block, to IPv6 with address-family ipv6 under the port. According to Arista, it then covers router advertisements, redirects and DHCPv6 server messages too. Read the manual of your release first, because the syntax has changed.
+verify: show ipv6 access-lists HOST-IN ## The rules, in this order. Test on your platform, since hardware differs in which ICMPv6 types it can match on a switchport.

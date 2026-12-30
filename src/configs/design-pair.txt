@@ -1,0 +1,51 @@
+title: Two distribution switches as one, with NSF
+intro: This is the virtual pair D from figures [[fig:design-fail]] and [[fig:design-nsf]]. Ports 1/0/x sit on the first switch and 2/0/x on the second.
+== ios
+stackwise-virtual ##! Turns StackWise Virtual on. It takes effect after a reload.
+ domain 1 ##! The same number on both switches. Pick another one for every pair in the campus.
+interface TenGigabitEthernet1/0/22
+ stackwise-virtual link 1 ##! The link between the members. Use at least two ports, on different modules if you can.
+interface TenGigabitEthernet1/0/21
+ stackwise-virtual dual-active-detection ##! A separate direct cable that tells the members about each other when the link above is gone.
+redundancy ## Settings for the two control processors, here one in each member.
+ mode sso ## The standby member keeps a running copy of the state.
+interface Port-channel10
+ switchport mode trunk ## One bundle to A1. Spanning tree sees a single link and blocks nothing.
+ switchport trunk allowed vlan 10 ## Only the VLANs that this closet needs.
+interface TenGigabitEthernet1/0/1
+ channel-group 10 mode active ## The cable from the first member to A1.
+ lacp rate fast ## Asks A1 for a message every second, so a dead but lit cable is out after 3 seconds and not 90. Set it on A1 as well.
+interface TenGigabitEthernet2/0/1
+ channel-group 10 mode active ## The cable from the second member. Every device gets a cable to both, or a switchover cuts it off.
+ lacp rate fast ## The same on this cable.
+router ospf 1
+ nsf ietf restart-interval 120 ## Sends the Grace-LSA after a switchover. 120 seconds is the default time.
+note: The StackWise Virtual lines are typed on each switch before the two become one, with that switch’s own ports. After the reload there is one configuration.
+note: C1 and C2 need nothing. They help unless somebody typed nsf ietf helper disable. Check it before you rely on it.
+verify: show stackwise-virtual ## The domain number and the ports of the link.
+verify: show redundancy states ## Expect SSO as the operational mode, and STANDBY HOT for the peer. Anything else means that a switchover is a reload.
+verify: show switch ## One Active and one Standby member, both Ready.
+verify: show ip ospf ## Look for the line on IETF NSF. Without it, every switchover resets the neighbors.
+== junos
+set virtual-chassis preprovisioned ## Only the listed switches may join, with fixed roles.
+set virtual-chassis no-split-detection ## Juniper’s advice for exactly two members. Without it, the survivor can take itself out of service.
+set virtual-chassis member 0 role routing-engine ## Both members can be the primary.
+set virtual-chassis member 0 serial-number AB0000000001 ## An invented number. Yours is in show chassis hardware.
+set virtual-chassis member 1 role routing-engine ## The second member.
+set virtual-chassis member 1 serial-number AB0000000002 ## Also invented.
+set chassis redundancy graceful-switchover ## GRES, the Junos word for SSO.
+set routing-options nonstop-routing ## The backup runs the routing protocols too, so the neighbors notice nothing.
+set system commit synchronize ## Nonstop routing doesn’t commit without this line.
+set chassis aggregated-devices ethernet device-count 1 ## Creates ae0.
+set interfaces xe-0/0/1 ether-options 802.3ad ae0 ## The cable from the first member to A1.
+set interfaces xe-1/0/1 ether-options 802.3ad ae0 ## The cable from the second member.
+set interfaces ae0 aggregated-ether-options lacp active ## Runs LACP with A1. Fast messages are the default on Junos.
+set interfaces ae0 unit 0 family ethernet-switching interface-mode trunk ## One bundle, so there is nothing to block.
+set vlans USERS vlan-id 10 ## The VLAN of the closet.
+set interfaces ae0 unit 0 family ethernet-switching vlan members USERS ## Carried on the bundle.
+note: Nonstop routing and graceful restart exclude each other on Junos. The commit fails if both are configured.
+note: No split detection has a price. If only the links between the members fail, both can become primary. Use two links that share nothing.
+verify: show virtual-chassis status ## One Master and one Backup.
+verify: show system switchover ## Run it on the backup. It says whether the backup is ready.
+verify: show task replication ## Each routing protocol should be complete.
+== eos none: Arista’s usual pair keeps two control planes. It is an MLAG pair, as in the chapter on bundles, with the same gateway address on both switches. No switchover exists there, so nothing in this block is needed. For stacks, newer EOS releases have switch aggregation groups (SWAG), which do share one control plane. Their configuration isn’t shown here. An EOS switch helps a neighbor that restarts gracefully, if its helper mode is on, so check that with show ip ospf.

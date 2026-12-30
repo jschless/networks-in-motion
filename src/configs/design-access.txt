@@ -1,0 +1,96 @@
+title: A closet switch that routes
+intro: This is A1 in the routed design of figure [[fig:design-fail]]. VLAN 10 lives on this switch only, and both uplinks are routed. The closets of one block share OSPF area 1. The figure uses a single area, which changes no outage time.
+== ios
+ip routing ## Off by default on most Catalyst switches.
+vlan 10 ## Give every closet its own VLANs and subnets. The number may repeat elsewhere, because it never leaves this switch.
+interface GigabitEthernet1/0/1
+ switchport mode access ## A user’s port.
+ switchport access vlan 10 ## The VLAN of this closet.
+ spanning-tree portfast ## Forwards at once. Spanning tree stays on, as protection against a cable that somebody plugs in twice.
+ spanning-tree bpduguard enable ## Shuts the port if a switch turns up behind it.
+interface Vlan10
+ ip address 10.0.10.1 255.255.255.0 ## The gateway is the closet switch itself. There is no HSRP, because nobody could take over.
+ ip helper-address 10.0.99.20 ## DHCP relay. In a routed design every closet switch needs it.
+interface TenGigabitEthernet1/1/1
+ no switchport ## The uplink to D1 is a routed port. No VLAN crosses it.
+ ip address 10.1.35.1 255.255.255.254 ## A /31 for each link.
+ ip ospf network point-to-point ## No DR election, which would cost 40 seconds when the link comes up.
+ ip ospf bfd ## Tells OSPF at once when BFD loses the neighbor.
+ bfd interval 50 min_rx 50 multiplier 3 ## 150 ms. It matters only when the port stays lit. A dark port is noticed anyway.
+interface TenGigabitEthernet1/1/2
+ no switchport ## The uplink to D2.
+ ip address 10.1.45.1 255.255.255.254 ## With the same cost on both uplinks, OSPF uses both.
+ ip ospf network point-to-point ## No DR here either.
+ ip ospf bfd ## The same on this uplink.
+ bfd interval 50 min_rx 50 multiplier 3 ## The same on this uplink.
+router ospf 1
+ router-id 10.255.0.21 ## Fixed, so that it doesn’t change with an interface.
+ passive-interface default ## No Hellos toward users. Otherwise a user’s computer could become an OSPF neighbor.
+ no passive-interface TenGigabitEthernet1/1/1 ## Neighbors only on the uplinks.
+ no passive-interface TenGigabitEthernet1/1/2 ## The second uplink.
+ network 10.0.10.0 0.0.0.255 area 1 ## Advertises the users’ subnet.
+ network 10.1.35.0 0.0.0.1 area 1 ## The link to D1.
+ network 10.1.45.0 0.0.0.1 area 1 ## The link to D2.
+ area 1 stub ## A closet needs few routes. Every router in the area must agree. With no-summary on D1 and D2, only a default route is left.
+note: Summarize each block at D1 and D2. A closet that fails is then no news for the rest of the campus.
+verify: show ip ospf neighbor ## D1 and D2, both FULL.
+verify: show ip route ospf ## Two next hops for every route. One means that you have already lost a spare.
+verify: show bfd neighbors ## Two sessions, both Up.
+== junos
+set vlans USERS vlan-id 10 ## The VLAN of this closet.
+set vlans USERS l3-interface irb.10 ## Ties the VLAN to the gateway interface.
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members USERS ## A user’s port.
+set protocols rstp interface ge-0/0/1 edge ## Forwards at once.
+set protocols rstp bpdu-block-on-edge ##! Shuts edge ports that hear a BPDU.
+set interfaces irb unit 10 family inet address 10.0.10.1/24 ## The gateway is the closet switch itself.
+set forwarding-options dhcp-relay server-group DHCP 10.0.99.20 ## The DHCP server.
+set forwarding-options dhcp-relay group CLOSET active-server-group DHCP ## Which servers this group uses.
+set forwarding-options dhcp-relay group CLOSET interface irb.10 ## Relays for the users’ VLAN.
+set interfaces xe-0/2/0 unit 0 family inet address 10.1.35.1/31 ## The routed uplink to D1.
+set interfaces xe-0/2/1 unit 0 family inet address 10.1.45.1/31 ## The routed uplink to D2.
+set routing-options router-id 10.255.0.21 ## Fixed, so that it doesn’t change with an interface.
+set protocols ospf area 0.0.0.1 stub ## Every router in the area must agree.
+set protocols ospf area 0.0.0.1 interface irb.10 passive ## Advertises the subnet and sends no Hellos into it.
+set protocols ospf area 0.0.0.1 interface xe-0/2/0.0 interface-type p2p ## No DR election.
+set protocols ospf area 0.0.0.1 interface xe-0/2/0.0 bfd-liveness-detection minimum-interval 50 ## Three missed packets are the default, so this is 150 ms. Some smaller switches need a longer interval.
+set protocols ospf area 0.0.0.1 interface xe-0/2/1.0 interface-type p2p ## The same on the second uplink.
+set protocols ospf area 0.0.0.1 interface xe-0/2/1.0 bfd-liveness-detection minimum-interval 50 ## The same on the second uplink.
+set policy-options policy-statement ECMP then load-balance per-packet ## Despite the name, it balances per flow.
+set routing-options forwarding-table export ECMP ## Without these two lines, Junos installs only one of the two next hops.
+note: OSPF runs only on the interfaces you list, so there is no passive default to set.
+verify: show ospf neighbor ## D1 and D2, both Full.
+verify: show route forwarding-table destination 10.0.99.0 ## Two next hops under a ulst entry. If you see one, the export policy is missing.
+verify: show bfd session ## Two sessions, both Up.
+== eos
+ip routing ## Off by default.
+vlan 10 ## The VLAN of this closet.
+interface Ethernet1
+   switchport access vlan 10 ## A user’s port. Access mode is the default.
+   spanning-tree portfast ## Forwards at once.
+   spanning-tree bpduguard enable ## Shuts the port if a switch turns up behind it.
+interface Vlan10
+   ip address 10.0.10.1/24 ## The gateway is the closet switch itself.
+   ip helper-address 10.0.99.20 ## DHCP relay.
+interface Ethernet49
+   no switchport ## The routed uplink to D1.
+   ip address 10.1.35.1/31 ## A /31 for each link.
+   ip ospf network point-to-point ## No DR election.
+   bfd interval 50 min-rx 50 multiplier 3 ## 150 ms.
+interface Ethernet50
+   no switchport ## The routed uplink to D2.
+   ip address 10.1.45.1/31 ## The same cost as the other uplink.
+   ip ospf network point-to-point ## No DR here either.
+   bfd interval 50 min-rx 50 multiplier 3 ## The same on this uplink.
+router ospf 1
+   router-id 10.255.0.21 ## Fixed, so that it doesn’t change with an interface.
+   passive-interface default ## No Hellos toward users.
+   no passive-interface Ethernet49 ## Neighbors only on the uplinks.
+   no passive-interface Ethernet50 ## The second uplink.
+   bfd default ## Lets BFD tear down every OSPF neighbor.
+   network 10.0.10.0/24 area 0.0.0.1 ## Advertises the users’ subnet.
+   network 10.1.35.0/31 area 0.0.0.1 ## The link to D1.
+   network 10.1.45.0/31 area 0.0.0.1 ## The link to D2.
+   area 0.0.0.1 stub ## Every router in the area must agree.
+verify: show ip ospf neighbor ## D1 and D2, both FULL.
+verify: show ip route ospf ## Two next hops for every route.
+verify: show bfd peers ## Two sessions, both Up.
