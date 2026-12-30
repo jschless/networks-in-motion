@@ -1,0 +1,60 @@
+title: Leave evidence before the next ticket
+intro: This is R3, the router next to B. It logs with exact times, remembers every change, tests the portal itself, and saves what it knows when a test fails. NTP and the syslog server are in the chapter on monitoring.
+== ios
+service timestamps log datetime msec show-timezone ## Exact times, so that this log can be laid beside another one.
+logging buffered 64000 informational ## A copy in memory, for messages that never reached the server.
+archive ## Opens the settings for saved configurations. The log below is one of them.
+ log config ## The configuration log. It is off by default.
+  logging enable ## Remembers who typed what, and when. “What has changed?” is the first question in many tickets.
+  hidekeys ## Leaves passwords out.
+interface GigabitEthernet0/0
+ load-interval 30 ## Rates are averaged over 30 seconds. The default of 5 minutes hides short peaks.
+ip sla 5 ## A probe that runs on this router.
+ tcp-connect 10.0.30.80 443 control disable ## Opens the web port, so it tests the service and not only the address. Without control disable, IOS first tries to talk to a Cisco responder on the target.
+  frequency 10 ## Seconds between tests. A drop shorter than this can slip through.
+ip sla schedule 5 life forever start-time now ## Nothing runs without this line.
+track 5 ip sla 5 reachability ## Writes a log message each time the result changes.
+event manager applet CAUGHT ## A script that starts by itself when the event in the next line happens.
+ event syslog pattern "TRACK.*STATE: 5 ip sla 5 reachability Up.*Down" ratelimit 60 ## A loose pattern, because the message is worded differently in some releases. At most once a minute.
+ action 010 cli command "enable" ## The session starts in user EXEC mode.
+ action 020 cli command "show clock | append flash:caught.txt" ## The time first.
+ action 030 cli command "show ip arp 10.0.30.80 | append flash:caught.txt" ## Would show another MAC address if somebody else has taken B’s address.
+ action 040 cli command "show ip route 10.0.10.0 | append flash:caught.txt" ## The way back to A at that moment.
+ action 050 cli command "show interfaces | append flash:caught.txt" ## All counters at that moment.
+note: A probe from R3 sees only what lies between R3 and B. It wouldn’t notice the link to R2. Put a second one on R1.
+note: Batfish doesn’t check the lines inside an applet. The file system may be bootflash: on your router.
+verify: show archive log config all ## Who changed what. Look at the hour before the first complaint.
+verify: show ip sla statistics 5 ## Successes and failures since the start.
+verify: more flash:caught.txt ## What the router looked like during the drop.
+== junos
+set system syslog time-format millisecond ## Adds milliseconds.
+set system syslog file messages any notice ## The general log, kept on the device.
+set system syslog file changes interactive-commands any ## Every command that somebody typed, in a file of its own.
+set services rpm probe PORTAL test REACH probe-type icmp-ping ## Real-time performance monitoring, the counterpart of IP SLA. A ping can’t tell B from another device with B’s address.
+set services rpm probe PORTAL test REACH target address 10.0.30.80 ## B.
+set services rpm probe PORTAL test REACH probe-count 3 ## Three pings in each test.
+set services rpm probe PORTAL test REACH probe-interval 1 ## One second between them.
+set services rpm probe PORTAL test REACH test-interval 10 ## Seconds between tests.
+set services rpm probe PORTAL test REACH thresholds successive-loss 3 ## Three lost pings in a row fail the test.
+set event-options policy CAUGHT events ping_test_failed ## The event that a failed test raises. With several probes, add attributes-match.
+set event-options policy CAUGHT then execute-commands commands "show arp no-resolve" ## The ARP table at that moment.
+set event-options policy CAUGHT then execute-commands commands "show interfaces extensive" ## All counters.
+set event-options policy CAUGHT then execute-commands output-filename caught ## Part of the file’s name. Junos adds the host name and the time.
+set event-options policy CAUGHT then execute-commands destination local-files ## A name defined in the next line.
+set event-options destinations local-files archive-sites /var/tmp ## Where the file goes.
+verify: show system commit ## Who committed, and when.
+verify: show configuration | compare rollback 1 ## What the last commit changed.
+verify: show services rpm history-results ## Each probe with its time.
+== eos
+logging format timestamp high-resolution ## Adds the year, microseconds and the zone.
+logging buffered 10000 informational ## The local copy, counted in messages.
+interface Ethernet1
+   load-interval 30 ## Rates over 30 seconds. The default is 5 minutes.
+monitor connectivity ## Tests addresses from the switch.
+   interval 10 ##! Seconds between tests. 10 is the default.
+   no shutdown ## It is off until you say so.
+   host PORTAL ##! A name for the target.
+      ip 10.0.30.80 ##! B. This is a ping, so it can’t tell B from another device with B’s address.
+note: We found nothing that starts an action when this test fails. An event handler can watch the log or an interface instead.
+verify: show monitor connectivity ## Loss and delay for each host.
+verify: show logging last 1 hours ## Only the messages of the last hour.
