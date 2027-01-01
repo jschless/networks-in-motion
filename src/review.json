@@ -1,0 +1,178 @@
+[
+ {
+  "chapters": [
+   "stp",
+   "fhrp"
+  ],
+  "q": "D1 is the spanning tree root for VLAN 10, and D2 is the active HSRP router. Nothing is broken, but the link between D1 and D2 is nearly full with VLAN 10’s traffic. What do you change?",
+  "a": [
+   {
+    "text": "Make one switch both root and active router",
+    "why": "Access switches forward toward the root, D1, and the gateway is on D2. So every packet that leaves VLAN 10 crosses the link between them. Put both roles on one switch.",
+    "ok": true
+   },
+   {
+    "text": "Add cables to the bundle between D1 and D2",
+    "why": "That makes room for the detour and doesn’t remove it. All the traffic still takes one hop more than it needs."
+   },
+   {
+    "text": "Give D2 a higher HSRP priority",
+    "why": "D2 is active already. Its priority decides who the gateway is, and not which way the frames take to get there."
+   }
+  ]
+ },
+ {
+  "chapters": [
+   "l2sec",
+   "dhcp"
+  ],
+  "q": "You replace a switch’s single uplink with a bundle. Users who were online stay online. Anybody who plugs in now gets no address. On other switches, the same VLAN works. What did you forget?",
+  "a": [
+   {
+    "text": "DHCP snooping trust on the new port channel",
+    "why": "Trust belonged to the old uplink. On the new one, the switch drops the server’s Offers, and people with a lease don’t notice until they have to renew it.",
+    "ok": true
+   },
+   {
+    "text": "The helper address on the VLAN interface",
+    "why": "Other switches use the same VLAN interface, and their users get addresses."
+   },
+   {
+    "text": "The VLAN on the new trunk",
+    "why": "Then the users who were online would have lost their connection as well."
+   }
+  ]
+ },
+ {
+  "chapters": [
+   "ipsec",
+   "routecontrol"
+  ],
+  "q": "You turn on OSPF over a new GRE tunnel. The neighbor reaches Full, and a few seconds later the tunnel goes down. After a minute it comes back, and it all starts again. What is wrong?",
+  "a": [
+   {
+    "text": "The route to the tunnel’s far end is now learned through the tunnel",
+    "why": "As soon as OSPF is Full, it offers a better route to the far end’s outside address, and that route points into the tunnel. IOS sees the recursion and shuts the tunnel down. Keep the outside addresses out of OSPF, or add a static route for the far end.",
+    "ok": true
+   },
+   {
+    "text": "The MTU differs at the two ends",
+    "why": "That would leave the neighbor in ExStart or Exchange. Here it gets to Full every time."
+   },
+   {
+    "text": "OSPF’s timers differ at the two ends",
+    "why": "Then the routers would never become neighbors, and the tunnel itself wouldn’t care."
+   }
+  ]
+ },
+ {
+  "chapters": [
+   "ipsec",
+   "nat"
+  ],
+  "q": "A site-to-site VPN is up. The internet works, but nobody reaches the other site. On your router the VPN’s encaps counter stands still, and the NAT table has entries for sessions to 10.2.0.5, a server over there. What fixes it?",
+  "a": [
+   {
+    "text": "Exempt traffic for the other site from NAT",
+    "why": "NAT comes first on the way out. The packets leave it with the public address as their source, don’t match the VPN’s selectors anymore, and go to the internet without protection.",
+    "ok": true
+   },
+   {
+    "text": "Correct the pre-shared key",
+    "why": "The VPN is up, so the key is right."
+   },
+   {
+    "text": "Add a return route at the other site",
+    "why": "It may be needed too, but no packet has gone into the tunnel yet. The counter that stands still is on your own router."
+   }
+  ]
+ },
+ {
+  "chapters": [
+   "dot1x",
+   "dhcp"
+  ],
+  "q": "A printer can’t do 802.1X. The switch falls back to its MAC address and shows the port as authorized in the right VLAN. But the printer has the address 169.254.7.20, until somebody turns it off and on. What is going on?",
+  "a": [
+   {
+    "text": "The printer stopped asking for an address before the port opened",
+    "why": "The switch waits for 802.1X to time out before it tries MAB. The printer’s DHCP requests are lost during that time, and it gives up. Shorten the wait, or try MAB first on such ports.",
+    "ok": true
+   },
+   {
+    "text": "The policy puts the printer into the wrong VLAN",
+    "why": "The switch shows the right one. A restart wouldn’t change the policy either."
+   },
+   {
+    "text": "The DHCP scope is full",
+    "why": "Then a restart wouldn’t help."
+   }
+  ]
+ },
+ {
+  "chapters": [
+   "firewall",
+   "ospf-paths"
+  ],
+  "q": "Two routers lead to the data center at equal cost, each with its own firewall behind it. The firewalls don’t share their sessions. About half of all new connections time out at once. The rest run for hours. What is the cause?",
+  "a": [
+   {
+    "text": "Some replies come back through the other firewall",
+    "why": "Each router spreads connections over both paths by itself, so a request and its reply may take different firewalls. The second one has no session for the reply and drops it. Share the sessions, or make one path better in both directions.",
+    "ok": true
+   },
+   {
+    "text": "A rule is missing on one firewall",
+    "why": "That is possible if it fails for particular servers or ports. Here, repeating the same connection works sometimes."
+   },
+   {
+    "text": "Full-size packets don’t fit on one of the paths",
+    "why": "Then the connections would open and hang later, when data flows."
+   }
+  ]
+ },
+ {
+  "chapters": [
+   "bgpsess",
+   "acls"
+  ],
+  "q": "At 22:00 you apply a new access list to a router’s outside interface. Everything looks fine, and you leave. At 22:03 the BGP session to the provider goes down and doesn’t come back. What is in the list?",
+  "a": [
+   {
+    "text": "No line that permits TCP port 179",
+    "why": "The keepalives are dropped from 22:00 on. With the default hold time of 180 seconds, BGP waits three minutes before it gives up. A session that you check right after the change proves nothing.",
+    "ok": true
+   },
+   {
+    "text": "A hold time that differs from the provider’s",
+    "why": "A list has no timers. If the two sides differ, they agree on the smaller value when the session starts."
+   },
+   {
+    "text": "No line that permits ICMP",
+    "why": "BGP doesn’t need ICMP to stay up. What may suffer is path MTU discovery."
+   }
+  ]
+ },
+ {
+  "chapters": [
+   "wlc",
+   "vlans"
+  ],
+  "q": "Your APs switch traffic locally. You add a second network, in VLAN 30. Clients join it and log in, but get no address. The first network, in VLAN 20 on the same APs, is fine. What do you check first?",
+  "a": [
+   {
+    "text": "Whether the switch ports of the APs carry VLAN 30",
+    "why": "With local switching, the AP puts the client’s frames straight onto its switch port, tagged with VLAN 30. If the trunk doesn’t allow that VLAN, they end there without a message.",
+    "ok": true
+   },
+   {
+    "text": "Whether the controller’s uplink carries VLAN 30",
+    "why": "With local switching, client traffic never reaches the controller."
+   },
+   {
+    "text": "The passphrase of the new network",
+    "why": "The clients have logged in, so they have it right."
+   }
+  ]
+ }
+]

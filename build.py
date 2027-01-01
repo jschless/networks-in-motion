@@ -78,7 +78,7 @@ def inner(page, pages):
     home = f'<b><a href="index.html">{BOOK}</a></b>' if i else f"<b>{BOOK}</b>"
     links = "".join(f'<a href="{p["name"]}.html">{w}: {html.escape(p["short"])}</a>' for p, w in around)
     if i:
-        body = KEY + page["body"]
+        body = (KEY if 'class="body"' in page["body"] else "") + page["body"]
     else:
         by = {p["name"]: p for p in pages}
         item = lambda c: f'<li><a class="{by[c]["plane"]}" href="{c}.html"><i>{ORDER.index(c)}</i>{html.escape(by[c]["short"])}</a></li>'
@@ -92,10 +92,31 @@ def inner(page, pages):
 <nav class="next" aria-label="Chapters">{links}</nav></main>{leaves}'''
 
 
+def bank(pages):
+    """Every question of the book that stands on its own, for the review page."""
+    by, part = {p["name"]: p for p in pages}, {c: k for k, x in enumerate(PARTS) for c in x["chapters"]}
+    plain = lambda t: html.unescape(re.sub("<[^>]+>", "", t)).strip()
+    out = []
+    for p in pages:
+        at = [(m.start(), m[1]) for m in re.finditer(r'<section id="([\w-]+)"', p["body"])]
+        for m in re.finditer(r'<div class="check">(.*?)</output>', p["body"], re.S):
+            q = re.search(r"<(h\d|p)\b[^>]*>(.*?)</\1>", m[1], re.S)[2]
+            a = [[plain(t), html.unescape(re.search(r'data-why="(.*?)"', x, re.S)[1]), int("data-ok" in x)] for x, t in re.findall(r"<button([^>]*)>(.*?)</button>", m[1], re.S)]
+            assert sum(x[2] for x in a) == 1, f'{p["name"]}: {q}'
+            where = [s for i, s in at if i < m.start()][-1]
+            out.append({"q": plain(q), "a": a, "part": part[p["name"]], "at": [[p["short"], p["name"], where]]})
+    for x in json.loads((ROOT / "src/review.json").read_text()):
+        a = [[y["text"], y["why"], int(y.get("ok", False))] for y in x["a"]]
+        assert sum(y[2] for y in a) == 1, x["q"]
+        out.append({"q": x["q"], "a": a, "part": -1, "at": [[by[c]["short"], c, c] for c in x["chapters"]]})
+    used = sorted({x["part"] for x in out if x["part"] >= 0})
+    return "const BANK = " + json.dumps({"parts": {k: PARTS[k]["part"] for k in used}, "questions": out}, ensure_ascii=False, separators=(",", ":")) + ";\n"
+
+
 def shell(title, desc, body, wanted, extra=""):
     names = list(dict.fromkeys(BASE + wanted + ["checks", "configs"]))
     for s in names:
-        assert (ROOT / "src/js" / f"{s}.js").exists(), f"no script {s}"
+        assert s == "bank" or (ROOT / "src/js" / f"{s}.js").exists(), f"no script {s}"
     scripts = "".join(f'<script src="js/{s}.js"></script>\n' for s in names)
     return f'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -127,6 +148,8 @@ def only(name, out):
     out = Path(out)
     for sub in ("css", "js"):
         shutil.copytree(ROOT / "src" / sub, out / sub, dirs_exist_ok=True)
+    if "bank" in page["scripts"]:
+        (out / "js/bank.js").write_text(bank([load(n) for n in ORDER if n != "index"]))
     body = inner(page, pages)
     ids = re.findall(r'\bid="([^"]+)"', body)
     assert len(ids) == len(set(ids)), [i for i in ids if ids.count(i) > 1]
@@ -142,6 +165,7 @@ def main():
         d.mkdir()
         for sub in ("css", "js"):
             shutil.copytree(ROOT / "src" / sub, d / sub)
+        (d / "js/bank.js").write_text(bank(pages[1:]))
     for p in pages:
         title = BOOK if p["name"] == "index" else f'{p["title"]} | {BOOK}'
         (ROOT / "site" / f'{p["name"]}.html').write_text(shell(title, re.sub("<.*?>", "", p["lead"]), inner(p, pages), p["scripts"]))

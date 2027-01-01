@@ -7,7 +7,7 @@
   <figcaption>A question mark means the cost could still drop. Real OSPF sets cost per outgoing interface, so the two directions can differ.</figcaption>
 </figure>
 <div class="two" style="margin-top:18px"><div><p>Set R4–R5 to 10 and start from R1. R5 now has two paths at the same cost, and the router output shows two next hops. That is equal-cost multipath, and OSPF gives you nothing else: it never uses a path that costs more.</p></div><div><p>Default costs come from a 100 Mb/s reference, so a 100 Mb/s link and a 100 Gb/s link both cost 1. Raise the reference bandwidth, and set the same value on every router in the domain.</p></div></div>
-<div class="check"><h3>At the starting costs, you raise R1–R2 to 100 to push R1’s traffic for R6 onto R3–R5. Which path does it take?</h3><div>
+<div class="check" data-here><h3>At the starting costs, you raise R1–R2 to 100 to push R1’s traffic for R6 onto R3–R5. Which path does it take?</h3><div>
 <button type="button" data-why="R3 doesn’t use R5 at these costs. Going through R5 costs R3 40, and going through R2 costs it 30.">R1, R3, R5, R6</button>
 <button type="button" data-ok data-why="R1 does move to R3, but R3’s own best path still goes through R2 and R4. A cost change only steers the routers whose sums it changes. Try it in figure [[fig:spf]].">R1, R3, R2, R4, R6</button>
 <button type="button" data-why="That path now costs 120. Going through R3 costs 40.">R1, R2, R4, R6</button></div><output></output></div></section>

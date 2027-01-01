@@ -18,7 +18,7 @@
 <p>So fix detection first. Prefer links that signal failure directly, and run BFD where they can’t. Tuning SPF timers comes after that.</p></div><div>
 <p>Then look at what follows the black hole. R4 learns first and reroutes through R2, but R2 has slower hardware and still points at R4. Packets bounce between them until R2 catches up. Every router has the right map by then. They just didn’t install it at the same moment.</p>
 <p>Fast reroute (LFA, remote LFA, TI-LFA) removes most of the black hole by choosing a backup next hop before the failure. Micro-loops need their own fix, such as delaying the update or pinning an explicit path until the others catch up.</p></div></div>
-<div class="check"><h3>With BFD at 3 × 50 ms and a 50 ms SPF wait, R4–R6 is cut. Which change shortens the outage most?</h3><div>
+<div class="check" data-here><h3>With BFD at 3 × 50 ms and a 50 ms SPF wait, R4–R6 is cut. Which change shortens the outage most?</h3><div>
 <button type="button" data-ok data-why="Detection falls from 150 ms to 45 ms, a saving of 105 ms. Nothing else on the list can save that much.">Set BFD to 3 × 15 ms</button>
 <button type="button" data-why="This saves 40 ms. Detection is still 150 ms, the largest part of the outage.">Cut the SPF wait to 10 ms</button>
 <button type="button" data-why="Each hop takes only about 5 ms here, so there is little to save.">Halve the flooding delay</button></div><output></output></div>

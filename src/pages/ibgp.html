@@ -27,7 +27,7 @@
 <dt>Next hop self</dt><dd>The border router puts its own loopback in instead. That is the usual choice, because the IGP then carries only your own addresses.</dd></dl>
 <dl><dt>Every router on the way needs the route</dt><dd>Each router looks the packet up again. If one in the middle has no BGP, it drops what its neighbors send. Run BGP on all of them, or hide the packets from the middle with MPLS, as the MPLS and LDP chapter shows.</dd>
 <dt>A session isn’t a link</dt><dd>Sessions between loopbacks survive as long as the IGP finds some way. Sessions between interface addresses die with the interface.</dd></dl></div>
-<div class="check"><h3>R3 is a reflector. You forgot to make R5 a client. What does R5 get?</h3><div>
+<div class="check" data-here><h3>R3 is a reflector. You forgot to make R5 a client. What does R5 get?</h3><div>
 <button type="button" data-why="A client’s route goes to all iBGP peers, clients or not. R5 misses only routes from other non-clients.">Nothing</button>
 <button type="button" data-ok data-why="A route from a client is sent to everyone. A route from a non-client is sent only to clients. So one forgotten line looks harmless, and the fault appears when a second non-client has a route that R5 needs. Try both in figure [[fig:ibgp-spread]].">Every route that comes from a client</button>
 <button type="button" data-why="The type of route doesn’t matter. What counts is whether the sender or the receiver is a client.">Only routes that R3 itself brings in</button></div><output></output></div>

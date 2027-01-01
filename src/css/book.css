@@ -165,3 +165,5 @@ code{font-family:"Atkinson Hyperlegible Mono",Menlo,Consolas,monospace;font-size
 .band5 .ch{text-anchor:middle;font-size:13px;fill:var(--soft)}
 .use{fill:var(--bg);stroke:var(--ink);stroke-width:2}.use.data{fill:var(--data)}.use.ack{fill:var(--ctl)}
 .seg.hush{fill:none}.segt.hush{fill:var(--soft)}
+/* Mixed review: one question at a time. */
+.quiz{background:var(--ctl-wash);padding:22px clamp(16px,3vw,32px);margin-top:18px;min-height:300px}.quiz h3{max-width:44em;outline:0}.quiz>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.quiz>div button{text-align:left;justify-content:start}.quiz button:disabled{cursor:default}.quiz output{display:block}.quiz output:not(:empty){margin-top:16px}.quiz .count{margin:0 0 6px;font-size:15px;color:var(--soft)}.quiz>button{margin-top:10px}.quiz ul{margin:0 0 14px;padding-left:20px;max-width:66ch}.quiz li{margin-bottom:10px}
