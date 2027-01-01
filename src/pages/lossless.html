@@ -1,0 +1,127 @@
+<!--{"plane": "data", "title": "Lossless Ethernet", "short": "Lossless Ethernet", "blurb": "Why storage and AI traffic can’t stand a lost packet, how a switch tells its neighbor to be quiet, and how that silence spreads until nobody can send.", "lead": "Ethernet drops what it can’t hold, and TCP repairs the damage. Remote memory access repairs it so badly that we ask the network not to drop at all.", "leaves": "The first figure spaces its messages evenly and isn’t to scale. In the second figure, all memory belongs to one queue, every incoming port has a fixed threshold, and a switch marks frames as they leave. Real switches share memory between ports and move the thresholds as it fills. The senders follow a simplified DCQCN with one timer, and each keeps at most 64 frames under way. Pause frames and replies never wait on the cable. In the third figure, each link carries one frame per slot, memory is counted in frames, and only the first watchdog to notice a stuck queue acts. Times there are shortened: a real watchdog waits for a hundred milliseconds or more, which is hundreds of thousands of frames. Retries after the 67 ms timer, selective repeat in newer cards and multicast aren’t shown. Device output imitates NX-OS, Linux and a made-up watchdog log, and hasn’t been compared with a device.", "scripts": ["lossless", "lossless-packets", "figs/lossless-loss", "figs/lossless-port", "figs/lossless-spread"]}-->
+<section id="lossless-why" data-nav="Why no loss"><h2>One lost packet, and everything after it is thrown away</h2>
+<p>Remote direct memory access (RDMA) lets a network card read and write the memory of another server. No processor copies anything, so it is fast and the processors stay free. It came from InfiniBand, a network that doesn’t drop packets. RoCEv2 puts the same messages into UDP, port 4791, so that they can cross Ethernet and routers.</p><figure aria-labelledby="lossless-loss-t">
+  <div class="fighead" id="lossless-loss-set"><h3 id="lossless-loss-t">Lose one packet <small>Figure [[fig:lossless-loss]]. A writes 1,536 bytes to B. Pick who carries them and which packet is lost. Open any message.</small></h3>
+<fieldset><legend>Who carries the data</legend><div class="seg-ctl">
+<label><input type="radio" name="lossless-loss-by" id="lossless-loss-by0" value="roce" checked><span>RoCEv2</span></label>
+<label><input type="radio" name="lossless-loss-by" id="lossless-loss-by1" value="tcp"><span>TCP</span></label>
+</div></fieldset><fieldset><legend>What is lost</legend><div class="seg-ctl">
+<label><input type="radio" name="lossless-loss-lost" id="lossless-loss-lost0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="lossless-loss-lost" id="lossless-loss-lost1" value="mid" checked><span>Packet 3</span></label>
+<label><input type="radio" name="lossless-loss-lost" id="lossless-loss-lost2" value="last"><span>The last packet</span></label>
+</div></fieldset></div>
+  <div class="body" id="lossless-loss"></div>
+  <figcaption>Packets carry 256 bytes here, so that you can see all of each one. With a standard MTU of 1,500, RDMA uses 1,024, and with jumbo frames up to 4,096. Both TCP and the cards number packets or bytes from a start value: here packet 1 is PSN 100. TCP would acknowledge more often than shown. Selective acknowledgments are on, as they are by default in current systems.</figcaption>
+</figure><div class="two" style="margin-top:18px"><div><p><b>Go-back-N.</b> The classic RDMA card has little memory, so the receiver accepts packets only in order. After a gap, it throws away everything until the missing packet arrives, and the sender repeats all of that. At 100 Gb/s and a round trip of 10 µs, about 30 packets of 4 KB are under way. One loss then costs 30 packets and not one.</p></div><div><p><b>The silent loss is worse.</b> If the last packet is lost, nobody notices until the sender’s timer ends. The timer is 4.096 µs × 2<sup>n</sup>, and the common setting of 14 makes it 67 ms. Average throughput barely shows that. The slowest 1% of requests do, so watch the 99th percentile.</p></div></div><h3 style="margin-top:22px">What loss costs in the simplest model</h3><div class="scroll"><table><thead><tr><th scope="col">Packets lost</th><th scope="col">30 packets under way</th><th scope="col">300 packets under way</th></tr></thead><tbody>
+<tr><th scope="row">0.01%</th><td>99.7% useful</td><td>97% useful</td></tr>
+<tr><th scope="row">0.1%</th><td>97% useful</td><td>77% useful</td></tr>
+<tr><th scope="row">1%</th><td>77% useful</td><td>25% useful</td></tr></tbody></table></div><p>Each loss costs one round trip of packets in this model, so a longer or faster link suffers more. It leaves out the timer, which makes the result worse.</p><h3 style="margin-top:22px">Five ways to reach storage</h3><div class="scroll"><table><thead><tr><th scope="col"></th><th scope="col">Runs on</th><th scope="col">If a packet is lost</th><th scope="col">What the network has to do</th></tr></thead><tbody>
+<tr><th scope="row">iSCSI</th><td>TCP, port 3260</td><td>TCP repeats it</td><td>Nothing special. Jumbo frames and two separate paths help</td></tr>
+<tr><th scope="row">NVMe/TCP</th><td>TCP, port 4420</td><td>TCP repeats it</td><td>Nothing special. It needs more processor time than RDMA</td></tr>
+<tr><th scope="row">NVMe or iSCSI over RoCEv2</th><td>UDP, port 4791</td><td>Go back, or wait for the timer</td><td>Keep loss very rare: PFC, ECN or both</td></tr>
+<tr><th scope="row">Fibre Channel</th><td>Its own switches</td><td>The exchange fails, and the host tries again after a long wait</td><td>Nothing. A port sends only when it holds a credit for a free buffer</td></tr>
+<tr><th scope="row">FCoE</th><td>Ethernet, EtherType 0x8906</td><td>The same</td><td>PFC. It isn’t IP, so a router can’t forward it</td></tr></tbody></table></div><p>Fibre Channel asks first and sends later: a sender starts with a number of credits, and it gets one back for each buffer that the neighbor has emptied. Ethernet does the opposite. It sends until somebody says stop. So the receiver must still have room for what is already on its way, and that is the whole difficulty of the next section.</p><div class="check"><h3>A RoCEv2 storage system has normal average latency. Once every few minutes, some reads take about 67 ms. Where do you look?</h3><div>
+<button type="button" data-why="Disks can be slow, but not by the same odd number each time. 67 ms is 4.096 µs × 2^14, the common timer of an RDMA connection.">The disks</button>
+<button type="button" data-ok data-why="The delay is the sender’s timer, and that timer matters only when nothing else reveals the loss. Look for drops in the class of DSCP 26, on every hop. Play “The last packet” in figure [[fig:lossless-loss]].">Drops in the lossless class</button>
+<button type="button" data-why="A longer path would slow down all reads a little, not a few of them by a fixed and large amount.">The round trip time</button></div><output></output></div></section>
+<section id="lossless-pause" data-nav="Pause and mark"><h2>Four answers arrive at once, and the port can carry one</h2>
+<p>A server asks many others for a piece of data, and they all answer at the same moment. This is called incast. Storage clusters do it on every read, and AI training does it after every step. The average load can be 5%, and the port still overflows for a few microseconds.</p><figure aria-labelledby="lossless-port-t">
+  <div class="fighead" id="lossless-port-set"><h3 id="lossless-port-t">Four senders, one port <small>Figure [[fig:lossless-port]]. S1 to S4 are storage servers, H is the client, and each link runs at 100 Gb/s. Pick what the switch does when memory runs short.</small></h3>
+<fieldset><legend>What the switch does</legend><div class="seg-ctl">
+<label><input type="radio" name="lossless-port-how" id="lossless-port-how0" value="drop"><span>Drop</span></label>
+<label><input type="radio" name="lossless-port-how" id="lossless-port-how1" value="pfc" checked><span>PFC</span></label>
+<label><input type="radio" name="lossless-port-how" id="lossless-port-how2" value="thin"><span>PFC, too little headroom</span></label>
+<label><input type="radio" name="lossless-port-how" id="lossless-port-how3" value="ecn"><span>ECN, then PFC</span></label>
+<label><input type="radio" name="lossless-port-how" id="lossless-port-how4" value="late"><span>ECN set too late</span></label>
+</div></fieldset><fieldset><legend>Traffic</legend><div class="seg-ctl">
+<label><input type="radio" name="lossless-port-flow" id="lossless-port-flow0" value="burst" checked><span>One burst</span></label>
+<label><input type="radio" name="lossless-port-flow" id="lossless-port-flow1" value="long"><span>Without end</span></label>
+</div></fieldset></div>
+  <div class="body" id="lossless-port"></div>
+  <figcaption>Cables are 100 m, and every frame is 4,158 bytes with its checksum. The line in each bar is the pause threshold, and the shaded part is the headroom. All numbers are examples: pause at 50 KB, resume at 40 KB, marks from 60 KB to 160 KB. Playback is slower in the first microseconds, and the lanes stay to scale. In the lanes, an outline means paused.</figcaption>
+</figure><div class="two" style="margin-top:18px"><dl><dt>PFC, priority flow control</dt><dd>IEEE 802.1Qbb. A switch tells its neighbor to stop sending one of eight priorities. The others go on. The older 802.3x pause stops the whole link, routing protocols included.</dd>
+<dt>Quanta</dt><dd>The pause time is counted in units of 512 bit times, at most 65,535. That is 3.4 ms at 10 Gb/s, 336 µs at 100 Gb/s and 84 µs at 400 Gb/s. A time of 0 means go on.</dd>
+<dt>Headroom</dt><dd>Memory that is kept free for frames that arrive after the decision to pause. It is set aside for each port and each lossless priority, so it is the reason why a switch supports only a few of them.</dd></dl>
+<dl><dt>ECN, explicit congestion notification</dt><dd>The switch sets two bits in the IP header instead of dropping. Nothing is lost, and the sender hears about it one trip later.</dd>
+<dt>CNP and DCQCN</dt><dd>The receiver of a marked frame sends a congestion notification packet (CNP) to the sender. The sender’s card cuts its rate and then feels its way back up. Together this is called DCQCN. The usual card sends at most one CNP per connection in about 50 µs.</dd>
+<dt>ETS and DCBX</dt><dd>Enhanced transmission selection (802.1Qaz) gives each group of priorities a share of the link. DCBX carries the settings for PFC and ETS inside LLDP, and a side that is “willing” takes over what its neighbor says.</dd></dl></div><div class="two" style="margin-top:18px"><div><p><b>PFC is the seat belt, ECN is the brake.</b> ECN needs a round trip and several notifications to work. A burst is over by then, so only PFC can save it. PFC alone never tells the sender that it is too fast, so with steady traffic it stops and starts forever. You want both, and ECN has to act first.</p></div><div><p><b>So check the order.</b> If marking starts above the level where PFC holds the queue, no frame is ever marked. Everything seems to work, and the network runs on pause frames. Compare the two counters: many marks and few pauses is healthy. Many pauses and no marks is “ECN set too late” in the figure.</p></div></div><h3 style="margin-top:22px">How much headroom</h3><p>After a switch decides to pause, the frame has to cross the cable, the neighbor has to react, and what it has sent by then has to cross the cable too. One full frame may be in the way at each end. In this table, frames are 9,216 bytes, a signal needs 5 ns per meter, and the reaction takes 300 ns, which is our assumption.</p><div class="scroll"><table><thead><tr><th scope="col">Link</th><th scope="col">For each port and lossless priority</th></tr></thead><tbody>
+<tr><th scope="row">25 Gb/s, 3 m</th><td>19 KB</td></tr>
+<tr><th scope="row">100 Gb/s, 3 m</th><td>23 KB</td></tr>
+<tr><th scope="row">100 Gb/s, 100 m</th><td>35 KB</td></tr>
+<tr><th scope="row">400 Gb/s, 100 m</th><td>83 KB</td></tr>
+<tr><th scope="row">100 Gb/s, 10 km</th><td>1.3 MB</td></tr></tbody></table></div><div class="two" style="margin-top:18px"><div><p>The last row is why lossless traffic between two sites is a project of its own. Many data center switches have a few tens of megabytes of memory for all ports together. Some switches have a setting for the cable length. If it says 5 m and the cable has 300, you get drops on a port with working PFC.</p></div><div><p>You can’t see a microburst in a graph with one point per minute, or even per second. A queue of 200 KB at 100 Gb/s is empty after 16 µs. Look for its traces: drop counters by queue, the highest queue level since the last reset, pause counters and ECN counters.</p></div></div><div class="check"><h3>A port has PFC for priority 3, and ECN from 1,500 KB. Under load, TxPPP rises by thousands per second and no frame is marked. Nothing is lost, but everything is slow. What do you change?</h3><div>
+<button type="button" data-why="Nothing is lost, so the headroom is large enough. More of it would only lengthen the queue.">Give PFC more headroom</button>
+<button type="button" data-ok data-why="PFC stops the senders before the queue ever reaches 1,500 KB, so they are never told to slow down. Marking must begin below the level that PFC holds. Compare “ECN, then PFC” with “ECN set too late” in figure [[fig:lossless-port]].">Start marking at a lower level</button>
+<button type="button" data-why="The pauses would end, and frames would be dropped, because the senders still don’t know that they are too fast.">Turn PFC off for this port</button></div><output></output></div></section>
+<section id="lossless-spread-sec" data-nav="When it spreads"><h2>A pause moves the jam backward, toward people who have nothing to do with it</h2>
+<p>A paused port holds its frames. So its switch fills up, and pauses the switch before it. Each of them does the right thing, and together they can stop a network.</p><figure aria-labelledby="lossless-spread-t">
+  <div class="fighead" id="lossless-spread-set"><h3 id="lossless-spread-t">Stop one receiver, or cut one link <small>Figure [[fig:lossless-spread]]. A and B send to C, and E sends to D. Pick what goes wrong and what protects the network. Click a switch for its counters.</small></h3>
+<fieldset><legend>What goes wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="lossless-spread-what" id="lossless-spread-what0" value="slow" checked><span>C’s card sends pauses forever</span></label>
+<label><input type="radio" name="lossless-spread-what" id="lossless-spread-what1" value="loop"><span>Link S1 to L3 fails</span></label>
+</div></fieldset><fieldset><legend>Protection</legend><div class="seg-ctl">
+<label><input type="radio" name="lossless-spread-fix" id="lossless-spread-fix0" value="none" checked><span>None</span></label>
+<label><input type="radio" name="lossless-spread-fix" id="lossless-spread-fix1" value="class"><span>E has its own class</span></label>
+<label><input type="radio" name="lossless-spread-fix" id="lossless-spread-fix2" value="dog"><span>Watchdog</span></label>
+</div></fieldset></div>
+  <div class="body" id="lossless-spread"></div>
+  <figcaption>One slot is the time of one frame. A switch pauses a neighbor when 6 of its frames wait, and lets it go on at 4. A solid bar across a link means that the device at that end may not send. Magenta marks a switch that is pausing somebody, and the number beside it is how many frames it holds. Each pause frame is drawn for three slots so that you can read it. The watchdog acts after 30 slots, where a real one waits for a hundred milliseconds or more.</figcaption>
+</figure><div class="two" style="margin-top:18px"><dl><dt>Head-of-line blocking</dt><dd>A frame can’t move because the one in front of it can’t. E’s frames have a free path to D, but they share a queue and a priority with A’s.</dd>
+<dt>Pause storm</dt><dd>One device that pauses without end. Usual causes are a card with a fault, a server that hangs, and a driver that can’t empty its buffers fast enough.</dd>
+<dt>Watchdog</dt><dd>It watches for a queue that stays paused. Then it drops what is in that queue, so that the rest of the network can go on. Detection takes about 100 ms to several seconds, depending on vendor and settings. Where it is an option, check that it is on.</dd></dl>
+<dl><dt>Deadlock</dt><dd>Switches that wait for each other in a circle. It needs a path that leads down and up again. Once it has formed, it stays, even if its cause is gone.</dd>
+<dt>Why leaf and spine is mostly safe</dt><dd>A frame goes up once and down once, so the waiting can’t close a circle. A failed link can break that rule for a moment. So can flooding, which sends copies in every direction. Keep broadcast and unknown traffic out of the lossless class.</dd>
+<dt>How routing helps</dt><dd>Give all spines the same AS number. A spine then refuses a route that has passed through another spine, so it drops frames without a path and never sends them back to a leaf. The chapter on data center fabrics explains that numbering.</dd></dl></div><div class="two" style="margin-top:18px"><div><p><b>Find the source of a jam.</b> Start at any slow server and look at the switch port that <i>receives</i> pauses (RxPPP). Go to the neighbor on that port and repeat. You arrive at a device that sends pauses and receives none. That one is full, slow or broken. TxPPP on a server port only says that the switch itself was full, so go on to where its traffic leaves.</p></div><div><p><b>Nothing looks broken.</b> Links are up, no frame is lost, and no counter of errors moves. A ping may even work, because it travels in another class. The signs are throughput that falls for servers without anything in common, and pause counters that rise on many switches at once.</p></div></div><div class="two" style="margin-top:18px"><div><p><b>Some networks go without PFC.</b> Newer cards repeat only the missing packet, and with good ECN settings and enough memory, loss is rare. That removes storms and deadlocks at the price of a few repeats. The choice depends on the cards, so ask their vendor what they support before you choose.</p></div><div><p><b>Keep the lossless class small.</b> PFC protects one kind of traffic that can’t stand loss. TCP wants loss or marks as a signal, so a backup in the lossless class fills the buffers and pauses the storage beside it.</p></div></div><div class="check"><h3>Twelve servers on three leaves slow down together. No drops, no errors. Spine port 7 receives thousands of pauses from leaf 4. On leaf 4, only the port to server X receives pauses. What now?</h3><div>
+<button type="button" data-ok data-why="The pauses start there. Leaf 4 is full only because X doesn’t let it send, and the spine is full because of leaf 4. Shut the port and the others recover. Figure [[fig:lossless-spread]] shows the same chain.">Isolate server X and look at its network card</button>
+<button type="button" data-why="Leaf 4 receives pauses itself, so it passes the problem on and doesn’t cause it.">Replace leaf 4</button>
+<button type="button" data-why="More capacity toward leaf 4 fills its memory just as well. Frames for X have nowhere to go.">Add a second link to leaf 4</button></div><output></output></div></section>
+<section id="lossless-endtoend" data-nav="End to end"><h2>Every hop has to agree</h2>
+<p>Lossless is a property of the whole path. One port that wasn’t configured drops like any other, and the servers see the same slow storage as before.</p><div class="two" style="margin-top:18px"><dl><dt>The mark</dt><dd>RoCEv2 data often uses DSCP 26 and CNPs 48. That is a convention of card and switch vendors. What counts is that the cards and all switches use the same values. A card that sends DSCP 0 gets the ordinary, lossy queue, and nothing reports it.</dd>
+<dt>The priority</dt><dd>PFC speaks of priorities 0 to 7, and a routed link has no VLAN tag to carry one. So the switch derives it from the DSCP. If one end maps DSCP 26 to priority 3 and the other to 4, the pause stops the wrong queue.</dd>
+<dt>The CNP</dt><dd>Give it a strict or at least a separate queue, outside the lossless class. A notification about a jam must not stand in the jam.</dd></dl>
+<dl><dt>Jumbo frames</dt><dd>RDMA packets come in 256, 512, 1,024, 2,048 or 4,096 bytes, and the headers add 62 more with Ethernet and its checksum. The first packet of a write has 16 more, so 4,096 needs an IP MTU of at least 4,156. Set the switches to 9,216 and the servers to 9,000.</dd>
+<dt>MTU mismatch</dt><dd>iSCSI over TCP logs in and then hangs on the first large write, because login packets are small. Test with the real size and without fragmentation: a ping with 8,972 bytes of data fills an MTU of 9,000.</dd>
+<dt>DCBX</dt><dd>If the card is willing and the switch sends nothing, or the other way around, each side keeps its own idea of which priority is lossless. Compare the result on both ends, not the configuration.</dd></dl></div><div class="check"><h3>Storage works within a rack and is slow between racks. All leaves mark, pause and count correctly. The spines show drops in queue 0 and nothing in queue 3. What is likely?</h3><div>
+<button type="button" data-why="Too little headroom would show drops in queue 3, the lossless one. That queue is empty.">The cables to the spines are too long</button>
+<button type="button" data-ok data-why="The traffic arrives there and lands in queue 0, where drops are normal. The spines need the same classification as the leaves, and nobody gets an error message for that.">The spines don’t sort DSCP 26 into the lossless class</button>
+<button type="button" data-why="It would drop from queue 3 and leave a log entry. Queue 3 on the spines has seen no traffic at all.">The watchdog has fired</button></div><output></output></div></section>
+<section id="lossless-config" data-nav="Configure"><h2>Configure it</h2>[[config:lossless-roce]]
+<h3 style="margin-top:22px">The same on a Cisco Nexus 9000, NX-OS</h3>
+<p>NX-OS splits the job into three policies. The first sorts packets as they arrive. The <code>network-qos</code> policy is for the whole switch and says which class is lossless. The queuing policy shares the link and sets the marks. The names with <code>8q</code> belong to the switch and can’t be chosen.</p><pre tabindex="0" aria-label="NX-OS configuration">class-map type qos match-any ROCE
+  match dscp 26
+class-map type qos match-any CNP
+  match dscp 48
+policy-map type qos ROCE-IN
+  class ROCE
+    set qos-group 3
+  class CNP
+    set qos-group 7
+policy-map type network-qos ROCE-NQ
+  class type network-qos c-8q-nq3
+    mtu 9216
+    pause pfc-cos 3
+  class type network-qos c-8q-nq-default
+    mtu 9216
+policy-map type queuing ROCE-OUT
+  class type queuing c-out-8q-q7
+    priority level 1
+  class type queuing c-out-8q-q3
+    bandwidth remaining percent 50
+    random-detect minimum-threshold 150 kbytes maximum-threshold 1500 kbytes drop-probability 10 weight 0 ecn
+  class type queuing c-out-8q-q-default
+    bandwidth remaining percent 50
+system qos
+  service-policy type network-qos ROCE-NQ
+  service-policy type queuing output ROCE-OUT
+priority-flow-control watch-dog-interval on
+interface Ethernet1/1
+  no switchport
+  mtu 9216
+  service-policy type qos input ROCE-IN
+  priority-flow-control mode on
+  priority-flow-control watch-dog-interval on</pre>
+<div class="two" style="margin-top:18px"><dl><dt>pause pfc-cos 3</dt><dd>Makes the class lossless and ties it to priority 3.</dd>
+<dt>random-detect … ecn</dt><dd>Marks with a rising chance, up to 10%, between the two levels. Without the last word, the same line drops.</dd></dl>
+<dl><dt>priority-flow-control mode on</dt><dd>The default is auto, which waits for DCBX from the other side. A port to a card without DCBX then stays lossy.</dd>
+<dt>watch-dog-interval on</dt><dd>Once for the switch and once for each port. Check the result with <code>show queuing pfc-queue</code>.</dd></dl></div><p>None of these configurations was run on a switch. Batfish read them, and it knows the structure of the NX-OS part. It doesn’t know <code>pause</code>, <code>bandwidth remaining</code>, <code>random-detect</code> with ECN and the watchdog on NX-OS, so compare those with the guide for your release.</p></section>
+<section id="lossless-labs" data-nav="Labs"><h2>Now do it on real systems</h2><p>Software switches have no headroom and send no PFC, so nobody can practice pause frames in a container. What you can practice is the rest: paths, MTU and protection for storage traffic.</p><ul class="labs"><li>[[nl:dc-storage-networking]]: build two separate iSCSI paths, prove jumbo frames hop by hop, and repair a path where small pings work and large writes hang. Its last task reads made-up RoCE counters like those in this chapter.</li><li>[[nl:qos-enterprise]]: mark, queue and measure on a slow link, which is the foundation for all of this.</li><li>[[rf:lab31_qos_congestion_avoidance_wred]]: write the decision that drops or marks by queue level.</li></ul></section>

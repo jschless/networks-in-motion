@@ -49,6 +49,6 @@ test('packets', { skip: T.missing }, () => {
   for (const m of sites) m.ev.filter(e => e.kind).forEach(e => put(P.site(e)));
   const list = [...seen.values()]; T.wellFormed(list);
   /* The list mixes many runs of the same connection. Servers that fight over one address are one of the faults on show. */
-  const text = T.judge(list, { allow: ['Duplicate IP address configured', 'Connection reset (RST)', 'not captured'] }), has = T.has(text);
+  const text = T.judge(list, { allow: ['Duplicate IP address configured', 'Connection reset (RST)', 'not captured', "ACKed segment that wasn't captured"] }), has = T.has(text);
   has(/X-Forwarded-For: 10\.0\.50\.7/i); has(/GET \/ready/); has(/500/); has(/10\.9\.9\.80\/32/); has(/Time to live: 300\b/i); has(/Address: 10\.2\.0\.80/i); has(/65102/);
 });

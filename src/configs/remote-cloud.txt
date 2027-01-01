@@ -1,0 +1,188 @@
+title: Two IPsec tunnels to a cloud, with BGP
+intro: This is R1 in the office, AS 65010, at 203.0.113.1. The cloud’s gateway is AS 64512 and ends its tunnels at 198.51.100.20 and 198.51.100.84. R1 announces 10.20.0.0/16 and learns 10.50.0.0/16. Your provider gives you the real addresses, keys and algorithms to copy. The chapter on GRE and IPsec explains the IPsec lines at length.
+== ios
+crypto ikev2 proposal CLOUD-IKE ## The algorithms for IKE. The provider lists what it accepts.
+ encryption aes-cbc-256 ## With the key length.
+ integrity sha256 ## Also used as the PRF.
+ group 19 ## The Diffie-Hellman group.
+crypto ikev2 policy CLOUD-IKE ## Offers the proposal.
+ proposal CLOUD-IKE ## From above.
+crypto ikev2 keyring CLOUD-KEYS ## One key for each tunnel.
+ peer T1 ## The first device of the provider.
+  address 198.51.100.20 ## Its public address.
+  pre-shared-key EXAMPLE-key-for-tunnel-1 ## Invented. The provider shows yours when you create the VPN.
+ peer T2 ## The second device.
+  address 198.51.100.84 ## Another address.
+  pre-shared-key EXAMPLE-key-for-tunnel-2 ## Each tunnel has its own.
+crypto ikev2 profile CLOUD ## One profile serves both tunnels.
+ match identity remote address 198.51.100.20 255.255.255.255 ## The first device.
+ match identity remote address 198.51.100.84 255.255.255.255 ## The second device.
+ authentication remote pre-share ## How the cloud proves itself.
+ authentication local pre-share ## How R1 does.
+ keyring local CLOUD-KEYS ## Where the keys are.
+ dpd 10 3 on-demand ##! When nothing has come from the peer for 10 seconds, R1 asks whether it is alive, and repeats the question every 3 seconds.
+crypto ipsec transform-set CLOUD-ESP esp-gcm 256 ## The algorithm for data.
+ mode tunnel ## Encrypts the whole packet, inner header included.
+crypto ipsec profile CLOUD ## What the tunnel interfaces refer to.
+ set transform-set CLOUD-ESP ## The data algorithm.
+ set pfs group19 ## A mismatch here shows at the first rekey.
+ set ikev2-profile CLOUD ## Uses IKEv2.
+interface Tunnel1
+ ip address 169.254.10.2 255.255.255.252 ## The provider assigns this pair. The cloud is .1.
+ ip mtu 1400 ## Safe for a path of 1500 bytes. AWS gives 1446 as its maximum.
+ ip tcp adjust-mss 1360 ## Needed, because you can’t count on a “too big” message from the cloud.
+ tunnel source GigabitEthernet0/1 ## The outside interface.
+ tunnel mode ipsec ipv4 ## A route-based tunnel with no GRE. Clouds don’t speak GRE here.
+ tunnel destination 198.51.100.20 ## The first device.
+ tunnel protection ipsec profile CLOUD ## Encrypts everything that leaves here.
+interface Tunnel2
+ ip address 169.254.10.6 255.255.255.252 ## The second pair.
+ ip mtu 1400 ## As on Tunnel1.
+ ip tcp adjust-mss 1360 ## As on Tunnel1.
+ tunnel source GigabitEthernet0/1 ## The same outside interface. A second internet line would be better.
+ tunnel mode ipsec ipv4 ## As on Tunnel1.
+ tunnel destination 198.51.100.84 ## The second device.
+ tunnel protection ipsec profile CLOUD ## The same profile.
+ip route 198.51.100.20 255.255.255.255 203.0.113.2 ## Keeps the tunnel’s end out of the tunnel.
+ip route 198.51.100.84 255.255.255.255 203.0.113.2 ## The same for the second one.
+ip route 10.20.0.0 255.255.0.0 Null0 250 ## BGP announces a network only if this exact route exists. More specific routes carry the traffic.
+ip prefix-list OFFICE seq 5 permit 10.20.0.0/16 ## The only thing the cloud should learn from you.
+route-map CLOUD-1 permit 10 ## What R1 says through the first tunnel.
+ match ip address prefix-list OFFICE ## Everything else is held back.
+route-map CLOUD-2 permit 10 ## What R1 says through the second tunnel.
+ match ip address prefix-list OFFICE ## The same network.
+ set as-path prepend 65010 65010 ## A longer path, so the cloud answers through the first tunnel while that one is up.
+router bgp 65010 ## R1’s own AS number, which you enter in the cloud, too.
+ neighbor 169.254.10.1 remote-as 64512 ## The cloud end of the first tunnel. 64512 is the default private AS number on AWS.
+ neighbor 169.254.10.1 timers 10 30 ## A dead tunnel loses its routes after 30 seconds.
+ neighbor 169.254.10.5 remote-as 64512 ## The second tunnel.
+ neighbor 169.254.10.5 timers 10 30 ## As above.
+ address-family ipv4 ## IPv4 routes.
+  network 10.20.0.0 mask 255.255.0.0 ## The office.
+  neighbor 169.254.10.1 activate ## Exchange IPv4 routes.
+  neighbor 169.254.10.1 route-map CLOUD-1 out ## The normal announcement.
+  neighbor 169.254.10.5 activate ## The same for the second one.
+  neighbor 169.254.10.5 route-map CLOUD-2 out ## The longer one.
+note: No local preference is set, on purpose. R1 then follows the MED that AWS uses to announce maintenance.
+verify: show crypto ikev2 sa ## Two lines, both READY.
+verify: show ip bgp summary ## Two neighbors with a number at the end. One tunnel down is a warning you want to see before the second one fails.
+verify: show ip bgp 10.50.0.0/16 ## Two paths, one of them best.
+== junos
+set interfaces st0 unit 1 family inet address 169.254.10.2/30 ## The first tunnel, on an SRX firewall. The cloud is .1.
+set interfaces st0 unit 1 family inet mtu 1400 ## Safe for a path of 1500 bytes.
+set interfaces st0 unit 2 family inet address 169.254.10.6/30 ## The second tunnel.
+set interfaces st0 unit 2 family inet mtu 1400 ## As above.
+set security ike proposal CLOUD-IKE authentication-method pre-shared-keys ## The algorithms for IKE.
+set security ike proposal CLOUD-IKE dh-group group19 ## The Diffie-Hellman group.
+set security ike proposal CLOUD-IKE authentication-algorithm sha-256 ## Integrity.
+set security ike proposal CLOUD-IKE encryption-algorithm aes-256-cbc ## With the key length.
+set security ike policy CLOUD-1 proposals CLOUD-IKE ## The key belongs to the policy, so each tunnel needs one.
+set security ike policy CLOUD-1 pre-shared-key ascii-text "EXAMPLE-key-for-tunnel-1" ## Invented.
+set security ike policy CLOUD-2 proposals CLOUD-IKE ## For the second tunnel.
+set security ike policy CLOUD-2 pre-shared-key ascii-text "EXAMPLE-key-for-tunnel-2" ## Invented.
+set security ike gateway CLOUD-1 ike-policy CLOUD-1 ## The first device of the provider.
+set security ike gateway CLOUD-1 address 198.51.100.20 ## Its public address.
+set security ike gateway CLOUD-1 external-interface ge-0/0/1.0 ## The outside interface.
+set security ike gateway CLOUD-1 version v2-only ## Without this line an SRX uses IKEv1.
+set security ike gateway CLOUD-2 ike-policy CLOUD-2 ## The second device.
+set security ike gateway CLOUD-2 address 198.51.100.84 ## Its public address.
+set security ike gateway CLOUD-2 external-interface ge-0/0/1.0 ## The same outside interface.
+set security ike gateway CLOUD-2 version v2-only ## As above.
+set security ipsec proposal CLOUD-ESP protocol esp ## The algorithms for data.
+set security ipsec proposal CLOUD-ESP encryption-algorithm aes-256-gcm ## Encrypts and protects in one step.
+set security ipsec policy CLOUD-ESP perfect-forward-secrecy keys group19 ## New keys with a new exchange.
+set security ipsec policy CLOUD-ESP proposals CLOUD-ESP ## Serves both tunnels.
+set security ipsec vpn CLOUD-1 bind-interface st0.1 ## Makes the VPN route-based.
+set security ipsec vpn CLOUD-1 ike gateway CLOUD-1 ## The peer.
+set security ipsec vpn CLOUD-1 ike ipsec-policy CLOUD-ESP ## The data algorithms.
+set security ipsec vpn CLOUD-1 establish-tunnels immediately ## The cloud waits for you to start.
+set security ipsec vpn CLOUD-2 bind-interface st0.2 ## The second tunnel.
+set security ipsec vpn CLOUD-2 ike gateway CLOUD-2 ## The peer.
+set security ipsec vpn CLOUD-2 ike ipsec-policy CLOUD-ESP ## The same algorithms.
+set security ipsec vpn CLOUD-2 establish-tunnels immediately ## Keeps the spare tunnel up, so that you know it works.
+set security flow tcp-mss ipsec-vpn mss 1360 ## Rewrites the MSS in SYNs that go through a VPN.
+set security zones security-zone untrust interfaces ge-0/0/1.0 host-inbound-traffic system-services ike ## Lets the SRX receive IKE.
+set security zones security-zone cloud interfaces st0.1 host-inbound-traffic protocols bgp ## Lets the SRX receive BGP. Without it, the tunnel is up and the session isn’t.
+set security zones security-zone cloud interfaces st0.2 host-inbound-traffic protocols bgp ## Both tunnels are in one zone, so an answer may return by the other one.
+set routing-options autonomous-system 65010 ## R1’s own AS number.
+set routing-options static route 198.51.100.20/32 next-hop 203.0.113.2 ## Keeps the tunnel’s end out of the tunnel.
+set routing-options static route 198.51.100.84/32 next-hop 203.0.113.2 ## The same for the second one.
+set routing-options static route 10.20.0.0/16 discard ## The route to announce. More specific ones carry the traffic.
+set policy-options policy-statement CLOUD-1 term office from route-filter 10.20.0.0/16 exact ## The only thing the cloud should learn.
+set policy-options policy-statement CLOUD-1 term office then accept ## Announce it.
+set policy-options policy-statement CLOUD-1 term rest then reject ## Hold everything else back.
+set policy-options policy-statement CLOUD-2 term office from route-filter 10.20.0.0/16 exact ## The same network for the second tunnel.
+set policy-options policy-statement CLOUD-2 term office then as-path-prepend "65010 65010" ## A longer path, so the cloud prefers the first tunnel.
+set policy-options policy-statement CLOUD-2 term office then accept ## Announce it.
+set policy-options policy-statement CLOUD-2 term rest then reject ## Hold everything else back.
+set protocols bgp group CLOUD type external ## eBGP to the cloud.
+set protocols bgp group CLOUD peer-as 64512 ## The cloud’s AS number.
+set protocols bgp group CLOUD hold-time 30 ## The default is 90. A keepalive leaves every 10 seconds.
+set protocols bgp group CLOUD neighbor 169.254.10.1 export CLOUD-1 ## The first tunnel.
+set protocols bgp group CLOUD neighbor 169.254.10.5 export CLOUD-2 ## The second tunnel, with the longer path.
+note: Traffic also needs security policies between the inside zone and the zone cloud, in both directions.
+verify: show security ipsec security-associations ## Two lines for each VPN, one per direction.
+verify: show bgp summary ## Both neighbors established.
+verify: show route 10.50.0.0/16 ## Two paths, one marked active.
+== eos
+ip security ##! Only on EOS platforms with IPsec, such as CloudEOS and the AWE series.
+   ike policy CLOUD-IKE ##! The algorithms for IKE.
+      integrity sha256 ##! Protects IKE messages.
+      encryption aes256 ##! With the key length.
+      dh-group 19 ##! The Diffie-Hellman group.
+   sa policy CLOUD-ESP ##! The algorithms for data.
+      esp encryption aes256gcm128 ##! A 256-bit key and a 128-bit check.
+      pfs dh-group 19 ##! New keys with a new exchange.
+   profile CLOUD-1 ##! The key belongs to the profile, so each tunnel needs one.
+      ike-policy CLOUD-IKE ##! From above.
+      sa-policy CLOUD-ESP ##! From above.
+      connection start ##! The cloud waits for you to start.
+      shared-key EXAMPLE-key-for-tunnel-1 ##! Invented.
+      dpd 10 30 clear ##! Checks every 10 seconds, and gives up after 30 without an answer.
+      mode tunnel ##! Encrypts the whole packet, inner header included.
+   profile CLOUD-2 ##! For the second tunnel.
+      ike-policy CLOUD-IKE ##! The same algorithms.
+      sa-policy CLOUD-ESP ##! The same algorithms.
+      connection start ##! Keeps the spare tunnel up.
+      shared-key EXAMPLE-key-for-tunnel-2 ##! Invented.
+      dpd 10 30 clear ##! As above.
+      mode tunnel ##! As above.
+interface Tunnel1
+   ip address 169.254.10.2/30 ## The cloud is .1.
+   mtu 1400 ## Safe for a path of 1500 bytes.
+   tcp mss ceiling ipv4 1360 ##! Rewrites the MSS in passing SYNs. Not every platform has it.
+   tunnel mode ipsec ##! No GRE inside.
+   tunnel source 203.0.113.1 ## The outside address.
+   tunnel destination 198.51.100.20 ## The first device of the provider.
+   tunnel ipsec profile CLOUD-1 ##! Encrypts everything that leaves here.
+interface Tunnel2
+   ip address 169.254.10.6/30 ## The cloud is .5.
+   mtu 1400 ## As on Tunnel1.
+   tcp mss ceiling ipv4 1360 ##! As on Tunnel1.
+   tunnel mode ipsec ##! As on Tunnel1.
+   tunnel source 203.0.113.1 ## The same outside address.
+   tunnel destination 198.51.100.84 ## The second device.
+   tunnel ipsec profile CLOUD-2 ##! With its own key.
+ip route 198.51.100.20/32 203.0.113.2 ## Keeps the tunnel’s end out of the tunnel.
+ip route 198.51.100.84/32 203.0.113.2 ## The same for the second one.
+ip route 10.20.0.0/16 Null0 250 ## The route to announce. More specific ones carry the traffic.
+ip prefix-list OFFICE seq 5 permit 10.20.0.0/16 ## The only thing the cloud should learn from you.
+route-map CLOUD-1 permit 10 ## For the first tunnel.
+   match ip address prefix-list OFFICE ## Everything else is held back.
+route-map CLOUD-2 permit 10 ## For the second tunnel.
+   match ip address prefix-list OFFICE ## The same network.
+   set as-path prepend 65010 65010 ## A longer path, so the cloud prefers the first tunnel.
+router bgp 65010 ## R1’s own AS number.
+   neighbor 169.254.10.1 remote-as 64512 ## The cloud end of the first tunnel.
+   neighbor 169.254.10.1 timers 10 30 ## A dead tunnel loses its routes after 30 seconds.
+   neighbor 169.254.10.1 route-map CLOUD-1 out ## The normal announcement.
+   neighbor 169.254.10.5 remote-as 64512 ## The second tunnel.
+   neighbor 169.254.10.5 timers 10 30 ## As above.
+   neighbor 169.254.10.5 route-map CLOUD-2 out ## The longer one.
+   address-family ipv4 ## IPv4 routes.
+      neighbor 169.254.10.1 activate ## Exchange IPv4 routes.
+      neighbor 169.254.10.5 activate ## The same for the second one.
+      network 10.20.0.0/16 ## The office.
+verify: show ip security connection ## Two connections, both established.
+verify: show ip bgp summary ## Both neighbors in the state Estab.
+verify: show ip bgp 10.50.0.0/16 ## Two paths, one of them best.

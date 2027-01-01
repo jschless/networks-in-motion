@@ -1,0 +1,43 @@
+title: One lossless class for RoCEv2
+intro: A leaf with a storage server on its first port and a spine on its second. Data with DSCP 26 must not be lost, and congestion notifications with DSCP 48 must not wait. The DSCP values and priority 3 are a common convention, not a standard. Use the same ones on every switch and every network card. The queue thresholds are examples for 100 Gb/s and have to be tuned for your switch.
+== ios none: We found no Cisco document that shows PFC on Catalyst switches with IOS XE. Link-wide pause, which Catalyst can obey with flowcontrol receive, stops all traffic and is no replacement. Cisco’s platform for lossless Ethernet is Nexus with NX-OS. Its configuration is below.
+== junos
+set class-of-service forwarding-classes class NO-LOSS queue-num 4 no-loss ##! The lossless class. The word no-loss reserves headroom for it and keeps its queue from dropping.
+set class-of-service forwarding-classes class CNP queue-num 3 ## A queue of its own for congestion notifications.
+set class-of-service classifiers dscp ROCE import default ## Keeps the normal map for everything that isn’t named here.
+set class-of-service classifiers dscp ROCE forwarding-class NO-LOSS loss-priority low code-points 011010 ## DSCP 26, in binary.
+set class-of-service classifiers dscp ROCE forwarding-class CNP loss-priority low code-points 110000 ## DSCP 48.
+set class-of-service drop-profiles ROCE-ECN interpolate fill-level 10 fill-level 50 drop-probability 0 drop-probability 100 ## Below 10% of the queue nothing is marked. From there the chance grows, and at 50% every packet is marked. With ECN on, “drop” means “mark”.
+set class-of-service schedulers NO-LOSS transmit-rate percent 50 ## The guaranteed share of the link. This is ETS in Junos words.
+set class-of-service schedulers NO-LOSS drop-profile-map loss-priority low protocol any drop-profile ROCE-ECN ## Ties the profile to the queue.
+set class-of-service schedulers NO-LOSS explicit-congestion-notification ##! Marks packets instead of dropping them.
+set class-of-service schedulers CNP priority strict-high ## Notifications go first. They are tiny, so they can’t starve anyone.
+set class-of-service scheduler-maps ROCE forwarding-class NO-LOSS scheduler NO-LOSS ## Which scheduler serves which class.
+set class-of-service scheduler-maps ROCE forwarding-class CNP scheduler CNP ## The same for the notifications.
+set class-of-service congestion-notification-profile PFC input dscp code-point 011010 pfc ##! Sends pause frames for this DSCP when memory runs short. PFC by DSCP also works on routed links without a VLAN tag.
+set class-of-service congestion-notification-profile PFC output ieee-802.1 code-point 011 flow-control-queue 4 ##! Obeys pause frames for priority 3 by stopping queue 4.
+set class-of-service congestion-notification-profile PFC pfc-watchdog ##! Frees a queue that stays paused for too long.
+set class-of-service interfaces et-0/0/0 congestion-notification-profile PFC ##! The port to the server. Add every other port on the path.
+set class-of-service interfaces et-0/0/0 scheduler-map ROCE ## Queues and marks on the way out.
+set class-of-service interfaces et-0/0/0 unit 0 classifiers dscp ROCE ## Sorts what comes in.
+set interfaces et-0/0/0 mtu 9216 ## Room for RDMA packets of 4,096 bytes. Without it, the cards fall back to 1,024.
+note: This follows Juniper’s design for AI fabrics on QFX switches. Older QFX models need a transmit rate through forwarding class sets, and not every model has the watchdog.
+verify: show class-of-service forwarding-class ## NO-LOSS should sit on queue 4 with no-loss enabled.
+verify: show interfaces et-0/0/0 extensive ## Look for MAC priority flow control statistics: pauses sent and received for priority 3.
+== eos
+interface Ethernet1
+   description storage server ## Use the same lines on the ports to the spines.
+   no switchport ## A routed port. It trusts the DSCP by default.
+   mtu 9214 ## Room for RDMA packets of 4,096 bytes.
+   qos trust dscp ## Written out, because everything here depends on it. The default map puts DSCP 26 into traffic class 3 and DSCP 48 into class 6.
+   priority-flow-control on ## Newer syntax. Older releases write priority-flow-control mode on.
+   priority-flow-control priority 3 no-drop ## Makes priority 3 lossless. The others keep dropping.
+   tx-queue 3 ## The queue of traffic class 3. Some platforms call it uc-tx-queue 3.
+      no priority ## Weighted and not strict, so that storage can’t starve the rest.
+      bandwidth percent 50 ## Its guaranteed share among the weighted queues.
+      random-detect ecn minimum-threshold 150 kbytes maximum-threshold 1500 kbytes max-mark-probability 10 ## Marks from 150 KB on. It has to start before PFC does.
+priority-flow-control pause watchdog default timeout 1 ## Seconds that a queue may stay paused before the watchdog acts on it.
+note: Arista sets no traffic aside for lossless use until you name a priority. Turning PFC on alone changes nothing.
+verify: show priority-flow-control ## PFC on, priority 3 lossless, and the watchdog with its timers and its action.
+verify: show priority-flow-control counters ## RxPfc and TxPfc by port. TxPfc says that this switch was full, RxPfc that its neighbor was.
+verify: show qos interfaces Ethernet1 ## Trust mode, and the priority and share of each queue.
