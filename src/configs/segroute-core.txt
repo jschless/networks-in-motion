@@ -1,0 +1,76 @@
+title: Segment routing on a core router, with a backup path
+intro: This is P1 from the figures, with its link to P2. IS-IS runs at level 2 only, and the other core links get the same interface lines. There is no LDP.
+== ios
+segment-routing mpls ##! Turns on segment routing for the router. IS-IS still needs its own line below.
+ global-block 16000 23999 ##! The block that the index is added to. This is also the default. Use the same one on every router.
+ connected-prefix-sid-map ##! Where you give your own prefixes an index.
+  address-family ipv4 ##! For IPv4 prefixes.
+   10.255.0.2/32 index 2 range 1 ##! The loopback gets index 2, so label 16002. No other prefix may use index 2.
+interface Loopback0
+ ip address 10.255.0.2 255.255.255.255 ## Must be a /32. The index belongs to this exact prefix.
+ ip router isis CORE ## Puts the loopback, and with it the index, into IS-IS.
+interface GigabitEthernet0/1
+ mtu 9000 ## Room for a stack of labels. IS-IS pads its first Hellos to the MTU, so both ends need the same one.
+ ip address 10.0.23.2 255.255.255.0 ## The link to P2.
+ ip router isis CORE ## There is no mpls ip line. IS-IS turns on label switching here.
+ isis network point-to-point ## The backup calculation works on point-to-point links.
+router isis CORE
+ net 49.0001.0102.5500.0002.00 ## Area 49.0001 and system ID 0102.5500.0002, made from the loopback.
+ is-type level-2-only ## One level for the whole core.
+ metric-style wide ## Required. An index travels only in the wide-metric TLVs.
+ segment-routing mpls ##! Announces the block, the index and a label for each link.
+ fast-reroute per-prefix level-2 all ##! Prepares a backup for each prefix. TI-LFA depends on this line.
+ fast-reroute ti-lfa level-2 ##! Lets the backup use extra labels, so that it exists wherever another path does.
+ microloop avoidance segment-routing ##! After a change, spells out a safe path until the other routers have caught up.
+ microloop avoidance rib-update-delay 5000 ##! For how long, in milliseconds. This is the default.
+verify: show isis segment-routing ## The block in use and its state.
+verify: show mpls forwarding-table ## Every loopback should have a label from the block. Look for the same number in and out.
+verify: show isis fast-reroute summary ## How many prefixes have a backup. Any that don’t have one will wait for IS-IS.
+== junos
+set interfaces lo0 unit 0 family inet address 10.255.0.2/32 ## The index belongs to this address.
+set interfaces lo0 unit 0 family iso address 49.0001.0102.5500.0002.00 ## The NET goes on the loopback.
+set interfaces ge-0/0/1 mtu 9014 ## Junos counts the 14-byte Ethernet header, so this equals 9000 on the other two.
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.23.2/24 ## The link to P2.
+set interfaces ge-0/0/1 unit 0 family iso ## Lets IS-IS frames in.
+set interfaces ge-0/0/1 unit 0 family mpls ## Lets labeled packets in. Without it they are dropped, although IS-IS looks fine.
+set protocols mpls interface ge-0/0/1.0 ## Turns on MPLS for the interface in the routing process.
+set protocols isis interface lo0.0 passive ## Advertises the loopback.
+set protocols isis interface ge-0/0/1.0 point-to-point ## No DIS on a link with two routers.
+set protocols isis interface ge-0/0/1.0 level 2 post-convergence-lfa ##! Protects this link with TI-LFA. It is set for each interface.
+set protocols isis level 1 disable ## Both levels are on by default.
+set protocols isis level 2 wide-metrics-only ## Wide metrics, as on the other two.
+set protocols isis source-packet-routing srgb start-label 16000 ##! The first label of the block. Set it, or Junos picks a free block of its own.
+set protocols isis source-packet-routing srgb index-range 8000 ##! The size, so 16000 to 23999.
+set protocols isis source-packet-routing node-segment ipv4-index 2 ##! The index of the loopback.
+set protocols isis backup-spf-options use-post-convergence-lfa ##! Turns on TI-LFA for IS-IS. The interface line does nothing without it.
+set protocols isis spf-options microloop-avoidance post-convergence-path delay 5000 ## Spells out a safe path after a change, for 5000 ms. That is also the default.
+verify: show isis overview ## The block and the index, under source packet routing.
+verify: show route table inet.3 ## The loopbacks that BGP can reach by label, here from IS-IS. LDP wins over it if both are there.
+verify: show route table mpls.0 ## What happens to each incoming label. Backup next hops appear with a higher weight.
+== eos
+ip routing ## Routing is off by default on EOS.
+mpls ip ##! Turns on MPLS forwarding. It is off by default.
+mpls label range isis-sr 16000 8000 ##! First label and size. The documentation shows a block that starts at 900000, so a switch that joins other vendors needs this line.
+interface Loopback0
+   ip address 10.255.0.2/32 ## The index belongs to this address.
+   node-segment ipv4 index 2 ##! Index 2, so label 16002.
+   isis enable CORE ## Puts the loopback into IS-IS.
+   isis passive ## Advertises it without sending Hellos.
+interface Ethernet1
+   mtu 9000 ## Room for a stack of labels, the same on both ends.
+   no switchport ## A routed port.
+   ip address 10.0.23.2/24 ## The link to P2.
+   isis enable CORE ## The name must match the process below.
+   isis network point-to-point ## No DIS on this link.
+router isis CORE
+   net 49.0001.0102.5500.0002.00 ## Area, system ID and selector, as on IOS.
+   is-type level-2 ## One level for the whole core.
+   address-family ipv4 unicast ## Nothing is routed until an address family is turned on.
+      fast-reroute ti-lfa mode link-protection ##! Prepares a backup path for each link. node-protection also avoids the next router.
+   segment-routing mpls ##! Segment routing has its own section.
+      no shutdown ## It stays off until you add this.
+note: For loops after a failure, EOS has timers local-convergence-delay. It delays the change on the router next to the failure and keeps the backup in use. Look up its form for your release.
+verify: show isis segment-routing prefix-segments ## One index for each loopback, and no duplicates.
+verify: show isis segment-routing global-blocks ## The block of every router. They should all be the same.
+verify: show isis ti-lfa path ## The backup for each link and destination.
+verify: show mpls lfib route ## What happens to each incoming label.

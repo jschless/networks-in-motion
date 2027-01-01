@@ -1,0 +1,52 @@
+title: A LAN at three sites
+intro: This is PE1 from the second figure, with PE2 at 10.255.0.2 and PE3 at 10.255.0.3. IOS XE and Junos build VPLS with LDP. The EOS lines build the same service with EVPN over MPLS, so they don’t work together with the other two.
+== ios
+l2vpn vfi context CUST-A ## The pseudowires of one customer. IOS applies split horizon among them by default.
+ vpn id 10 ## Serves as the VC ID toward every neighbor, so it must be equal on all PEs.
+ member 10.255.0.2 encapsulation mpls ##! PE2.
+ member 10.255.0.3 encapsulation mpls ##! PE3. Every PE needs a line for every other PE.
+interface GigabitEthernet0/0/0
+ no ip address ## PE1 switches this traffic and doesn’t route it.
+ service instance 10 ethernet ## A service on this port. A port can have several, told apart by VLAN tag.
+  encapsulation default ## Takes every frame that no other service on this port matches.
+bridge-domain 10 ## The virtual switch.
+ member GigabitEthernet0/0/0 service-instance 10 ## The customer’s port.
+ member vfi CUST-A ## The pseudowires.
+verify: show l2vpn vfi name CUST-A ## Both neighbors with state up, and split horizon Y.
+verify: show bridge-domain 10 ## The learned addresses and where they are. An address that keeps changing its place means a loop.
+== junos
+set interfaces ge-0/0/0 encapsulation ethernet-vpls ## The whole port belongs to a VPLS.
+set interfaces ge-0/0/0 unit 0 family vpls ## Takes part in switching, not in routing.
+set protocols ldp interface lo0.0 ## Needed for the targeted sessions.
+set routing-instances CUST-A instance-type vpls ##! A virtual switch of its own, with its own MAC table.
+set routing-instances CUST-A interface ge-0/0/0.0 ## The customer’s port.
+set routing-instances CUST-A protocols vpls vpls-id 10 ##! Serves as the VC ID and must be equal on all PEs.
+set routing-instances CUST-A protocols vpls neighbor 10.255.0.2 ##! PE2.
+set routing-instances CUST-A protocols vpls neighbor 10.255.0.3 ##! PE3. Junos also applies split horizon among these neighbors.
+set routing-instances CUST-A protocols vpls no-tunnel-services ##! Lets the router work without a tunnel interface.
+verify: show vpls connections ## Every neighbor should be Up.
+verify: show vpls mac-table ## The learned addresses, with the customer’s port or a neighbor’s interface.
+== eos
+service routing protocols model multi-agent ## The routing model that supports EVPN. Where it isn’t the default, the change needs a restart.
+vlan 10 ## The customer’s LAN on this switch.
+interface Ethernet1
+   switchport mode dot1q-tunnel ## Takes frames with any tag or none, and leaves the customer’s tags alone.
+   switchport access vlan 10 ## Puts all of them into VLAN 10.
+router bgp 65000
+   neighbor 10.255.0.2 remote-as 65000 ## PE2. A route reflector would replace the full mesh.
+   neighbor 10.255.0.2 update-source Loopback0 ## The session runs between loopbacks.
+   neighbor 10.255.0.2 send-community extended ## Carries the route targets.
+   neighbor 10.255.0.3 remote-as 65000 ## PE3, with the same three lines.
+   neighbor 10.255.0.3 update-source Loopback0 ## The session runs between loopbacks.
+   neighbor 10.255.0.3 send-community extended ## Carries the route targets.
+   vlan 10
+      rd 10.255.0.1:10 ## Different on each PE.
+      route-target both 65000:10 ## Equal on all PEs of this customer.
+      redistribute learned ## Announces the addresses learned on the customer’s port.
+   address-family evpn
+      neighbor default encapsulation mpls next-hop-self source-interface Loopback0 ##! Uses MPLS. The default is VXLAN.
+      neighbor 10.255.0.2 activate ## Exchanges EVPN routes with PE2.
+      neighbor 10.255.0.3 activate ## Exchanges EVPN routes with PE3.
+note: The PEs announce addresses in BGP, so a remote address is known before the first frame.
+verify: show bgp evpn route-type mac-ip ## The addresses behind PE2 and PE3.
+verify: show mac address-table vlan 10 ## Local addresses on Ethernet1 and remote ones learned from EVPN.

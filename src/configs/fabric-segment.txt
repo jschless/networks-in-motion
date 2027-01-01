@@ -1,0 +1,35 @@
+title: A server port that two leaves share
+intro: This is L1’s side of the cable to H, with the values of figure [[fig:fabric-esi]]. L2 gets the same lines, and that is the point: segment ID, LACP system ID and VLANs must match. The VXLAN and EVPN part of the leaf is in the chapter “VXLAN and EVPN”.
+== ios
+interface TenGigabitEthernet1/0/10 ## The cable to H.
+ switchport mode trunk ## The server sends tagged frames.
+ channel-group 10 mode active ## A bundle with one local member. The other member is on L2.
+interface Port-channel10
+ switchport mode trunk ## The bundle carries the VLANs.
+ evpn ethernet-segment auto lacp df-election wait-time 1 ##! Builds the segment ID from the LACP system ID and key of the server. Both leaves hear the same server, so they get the same ID without anyone typing it. The election waits one second here, and three is the standard’s default.
+note: Cisco’s feature history lists all links active with VXLAN from IOS XE 17.18.2, and not on every Catalyst 9000 model. Earlier releases have one active leaf per segment only. We know this line from Cisco’s guide and haven’t run it.
+verify: show etherchannel 10 summary ## The bundle should be SU and its member P.
+verify: show l2vpn evpn ethernet-segment ## Compare the segment ID on both leaves, digit by digit.
+== junos
+set chassis aggregated-devices ethernet device-count 11 ## Creates ae0 to ae10.
+set interfaces xe-0/0/10 ether-options 802.3ad ae10 ## The cable to H.
+set interfaces ae10 esi 00:11:22:33:44:55:66:77:88:01 ##! The segment ID. Must be the same on L2 and used nowhere else.
+set interfaces ae10 esi all-active ##! Both leaves forward at the same time.
+set interfaces ae10 aggregated-ether-options lacp active ## Runs LACP with the server.
+set interfaces ae10 aggregated-ether-options lacp system-id 02:00:00:00:0e:0a ## The same on L2, so that H sees one partner.
+set interfaces ae10 unit 0 family ethernet-switching interface-mode trunk ## The server sends tagged frames.
+set interfaces ae10 unit 0 family ethernet-switching vlan members V10 ## The same VLANs on both leaves.
+verify: show evpn instance extensive ## Lists the segment with its remote leaf and the designated forwarder.
+verify: show lacp interfaces ae10 ## Collecting distributing at both ends.
+== eos
+interface Ethernet10
+   channel-group 10 mode active ## The cable to H.
+interface Port-Channel10
+   switchport mode trunk ## The server sends tagged frames.
+   evpn ethernet-segment ## Settings for a segment that several leaves share.
+      identifier 0011:2233:4455:6677:8801 ##! The segment ID. Must be the same on L2 and used nowhere else.
+      route-target import 11:22:33:44:55:66 ##! Lets the leaves of this segment import each other’s type 4 routes. By custom these are bytes two to seven of the segment ID.
+   lacp system-id 0200.0000.0e0a ## The same on L2, so that H sees one partner.
+verify: show bgp evpn instance ## State up, and one designated forwarder that both leaves agree on.
+verify: show lacp interface ## On both leaves, H’s system ID as the partner and the port in the bundle.
+verify: show bgp evpn route-type auto-discovery ## On a remote leaf: the same segment ID from L1 and from L2.

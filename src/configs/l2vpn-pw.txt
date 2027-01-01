@@ -1,0 +1,42 @@
+title: One pseudowire
+intro: This is PE1 from the first figure. PE2 has the same lines with 10.255.0.1 as the neighbor. The core interfaces, OSPF and ordinary LDP are in the chapter “MPLS and LDP”.
+== ios
+mpls ldp router-id Loopback0 force ## The other PE aims its targeted Hellos at this address.
+pseudowire-class PW-CW ## A named set of options for pseudowires.
+ encapsulation mpls ## Carries the frames behind MPLS labels. L2TPv3 would be the choice for a core without MPLS.
+ control-word ## Asks for a control word. If the other side refuses, the pseudowire comes up without one.
+interface GigabitEthernet0/0/0
+ no ip address ## PE1 doesn’t take part in the customer’s network.
+ mtu 1500 ## This value is sent to the other PE and has to match there. 1500 is the default.
+ xconnect 10.255.0.4 100 pw-class PW-CW ## The other PE’s loopback, then the VC ID. This line also starts the targeted LDP session.
+note: Newer releases offer a second style with l2vpn xconnect context. It does the same job. Use one of the two on a port, not both.
+verify: show mpls l2transport vc 100 detail ## Status up, two imposed labels, and the same MTU for local and remote.
+verify: show mpls l2transport binding 100 ## What each side offered. A missing remote label means that the other side’s ID, type or address is wrong.
+verify: ping mpls pseudowire 10.255.0.4 100 ## Tests the pseudowire from PE to PE, without the customer’s ports.
+== junos
+set interfaces ge-0/0/0 encapsulation ethernet-ccc ## The whole port becomes a circuit. Every frame is carried, tagged or not.
+set interfaces ge-0/0/0 unit 0 family ccc ## No address family of its own, only the circuit.
+set protocols ldp interface lo0.0 ## Easy to forget. Without it, the targeted session to the other PE doesn’t come up.
+set protocols l2circuit neighbor 10.255.0.4 interface ge-0/0/0.0 virtual-circuit-id 100 ## Junos calls it a layer 2 circuit. The ID must match the other side.
+set protocols l2circuit neighbor 10.255.0.4 interface ge-0/0/0.0 mtu 1500 ## The MTU to offer, without the Ethernet header. The interface’s own MTU, 1514 by default, includes it.
+set protocols l2circuit neighbor 10.255.0.4 interface ge-0/0/0.0 pseudowire-status-tlv ## Reports a dead customer port as a status instead of withdrawing the label.
+note: Junos uses a control word when the neighbor supports it. To turn it off, set no-control-word at the same place.
+note: ignore-mtu-mismatch brings a circuit up in spite of different MTUs. The smaller port will still drop large frames.
+verify: show l2circuit connections ## Up in the status column. The letters OL mean no outgoing label, and MM an MTU mismatch. The legend above the list explains the others.
+verify: show ldp neighbor ## The other PE’s loopback should be listed on lo0.0.
+== eos
+mpls ldp ## LDP has its own section.
+   pseudowires ##! The list of pseudowires that LDP signals.
+      pseudowire TO-PE2 ##! A local name for it.
+         neighbor 10.255.0.4 ## The other PE’s loopback.
+         pseudowire-id 100 ##! The same number as on the other side.
+         mtu 1500 ##! The MTU to offer.
+interface Ethernet1
+   no switchport ## The customer’s port has to be a routed port, with no address.
+patch panel ##! Connects a local port to a pseudowire.
+   patch CUST-A ##! A local name.
+      connector 1 interface Ethernet1 ##! The customer’s side.
+      connector 2 pseudowire ldp TO-PE2 ##! The core’s side.
+note: These lines don’t set a control word. Look at what the two sides agreed on before you rely on it.
+verify: show patch panel detail ## The patch and both connectors should be up.
+verify: show mpls ldp neighbor ## The targeted session to 10.255.0.4.

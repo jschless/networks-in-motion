@@ -1,0 +1,90 @@
+title: The underlay of a leaf
+intro: This is L1, AS 65001, with S1 (10.0.1.1) and S2 (10.0.2.1) above it, both in AS 65100. S3 and S4 would need the same lines with their own addresses. L1 announces its loopback and its server subnet and nothing else.
+== ios
+interface TenGigabitEthernet1/1/1 ## The link to S1.
+ no switchport ## A routed port. No VLAN and no spanning tree crosses it.
+ mtu 9216 ## Room for VXLAN around full-size frames. On some Catalyst models the MTU is set for the whole switch, with system mtu.
+ ip address 10.0.1.0 255.255.255.254 ## A /31, with two addresses and no waste. L1 has the even one.
+ bfd interval 300 min_rx 300 multiplier 3 ## Three misses at 300 ms, so 900 ms. For links that fail without going down.
+interface TenGigabitEthernet1/1/2 ## The link to S2.
+ no switchport ## As above.
+ mtu 9216 ## The same on every fabric link. One forgotten link breaks only large packets.
+ ip address 10.0.2.0 255.255.255.254 ## The second /31.
+ bfd interval 300 min_rx 300 multiplier 3 ## The same timers.
+ip as-path access-list 1 permit ^$ ## Matches an empty AS path, which is what L1’s own routes have.
+router bgp 65001 ## A number for this leaf alone.
+ bgp router-id 10.255.0.1 ## Set it by hand.
+ neighbor SPINES peer-group ## One set of rules for all spines.
+ neighbor SPINES remote-as 65100 ## All spines share this number.
+ neighbor SPINES fall-over bfd ## Ends the session when BFD loses the spine.
+ neighbor SPINES advertisement-interval 0 ## IOS holds back repeated eBGP updates for up to 30 seconds by default. A fabric wants them at once.
+ neighbor 10.0.1.1 peer-group SPINES ## S1.
+ neighbor 10.0.2.1 peer-group SPINES ## S2.
+ address-family ipv4
+  network 10.255.0.1 mask 255.255.255.255 ## The loopback.
+  network 10.1.1.0 mask 255.255.255.0 ## The server subnet. In an EVPN fabric this is left out, because tenants don’t belong in the underlay.
+  neighbor SPINES filter-list 1 out ## Only L1’s own routes go up, so L1 can never become a way from spine to spine.
+  neighbor 10.0.1.1 activate ## IPv4 for S1.
+  neighbor 10.0.2.1 activate ## IPv4 for S2.
+  maximum-paths 4 ## Up to four next hops. The default is one.
+note: With spines in different ASs, add bgp bestpath as-path multipath-relax, or L1 uses one of them.
+note: A border leaf that passes on outside routes needs a wider filter.
+verify: show ip route 10.255.0.3 ## One line per spine. A single line means that multipath isn’t working.
+verify: show ip bgp 10.255.0.3/32 ## Each path that is used says multipath.
+verify: show bfd neighbors ## Up, with BGP as the client.
+== junos
+set interfaces xe-0/0/48 mtu 9216 ## Room for VXLAN. Junos counts the Ethernet header here, IOS and EOS don’t.
+set interfaces xe-0/0/48 unit 0 family inet address 10.0.1.0/31 ## The link to S1.
+set interfaces xe-0/0/49 mtu 9216 ## The same on every fabric link.
+set interfaces xe-0/0/49 unit 0 family inet address 10.0.2.0/31 ## The link to S2.
+set routing-options router-id 10.255.0.1 ## Set it by hand.
+set routing-options autonomous-system 65001 ## A number for this leaf alone.
+set policy-options policy-statement OWN term MINE from protocol direct ## Interface routes only.
+set policy-options policy-statement OWN term MINE from route-filter 10.255.0.1/32 exact ## The loopback.
+set policy-options policy-statement OWN term MINE from route-filter 10.1.1.0/24 exact ## The server subnet. Leave it out in an EVPN fabric.
+set policy-options policy-statement OWN term MINE then accept ## Announce these two.
+set policy-options policy-statement OWN term REST then reject ## And nothing else. Without this term, Junos passes on every BGP route it has learned.
+set policy-options policy-statement BALANCE then load-balance per-packet ## The name is historical. It balances per flow.
+set routing-options forwarding-table export BALANCE ## Without this, the route shows two next hops and the forwarding table uses one.
+set protocols bgp group SPINES type external ## eBGP.
+set protocols bgp group SPINES peer-as 65100 ## All spines share this number.
+set protocols bgp group SPINES export OWN ## Only L1’s own routes go up.
+set protocols bgp group SPINES multipath ## Several paths from one neighbor AS. Spines in different ASs need multipath multiple-as.
+set protocols bgp group SPINES bfd-liveness-detection minimum-interval 300 ## Send and accept every 300 ms.
+set protocols bgp group SPINES bfd-liveness-detection multiplier 3 ## Three misses. This is also the default.
+set protocols bgp group SPINES neighbor 10.0.1.1 ## S1.
+set protocols bgp group SPINES neighbor 10.0.2.1 ## S2.
+note: Junos doesn’t announce a route to a neighbor whose AS number is already in the path. So S2 never even sees the path through a leaf that figure [[fig:fabric-plan]] shows being refused.
+verify: show route 10.255.0.3 ## Two next hops, one marked with >.
+verify: show route forwarding-table destination 10.255.0.3 ## Both must be here too. If only one is, the export policy is missing.
+verify: show bfd session ## Up, with a detect time of 0.900.
+== eos
+ip routing ## Off by default.
+interface Ethernet49
+   no switchport ## A routed port.
+   mtu 9214 ## The largest that most Arista switches accept.
+   ip address 10.0.1.0/31 ## The link to S1.
+   bfd interval 300 min-rx 300 multiplier 3 ## 900 ms to detect a dead neighbor.
+interface Ethernet50
+   no switchport ## As above.
+   mtu 9214 ## The same on every fabric link.
+   ip address 10.0.2.0/31 ## The link to S2.
+   bfd interval 300 min-rx 300 multiplier 3 ## The same timers.
+ip as-path access-list OWN permit ^$ any ## Matches an empty AS path, which is what L1’s own routes have.
+route-map OWN permit 10 ## Used outbound below.
+   match as-path OWN ## Only L1’s own routes go up.
+router bgp 65001 ## A number for this leaf alone.
+   router-id 10.255.0.1 ## Set it by hand.
+   maximum-paths 4 ecmp 4 ## Up to four next hops. The default is one.
+   neighbor SPINES peer group ## One set of rules for all spines.
+   neighbor SPINES remote-as 65100 ## All spines share this number.
+   neighbor SPINES bfd ## BGP follows the BFD session.
+   neighbor SPINES route-map OWN out ## L1 can never become a way from spine to spine.
+   neighbor 10.0.1.1 peer group SPINES ## S1.
+   neighbor 10.0.2.1 peer group SPINES ## S2.
+   network 10.255.0.1/32 ## The loopback.
+   network 10.1.1.0/24 ## The server subnet. Leave it out in an EVPN fabric.
+note: EOS accepts AS paths of equal length for multipath by default, so spines in different ASs work here without another line.
+verify: show ip route 10.255.0.3 ## One “via” line per spine.
+verify: show ip bgp 10.255.0.3/32 ## The paths in use are marked ECMP.
+verify: show bfd peers ## Up for both spines.
