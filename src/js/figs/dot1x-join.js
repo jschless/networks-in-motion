@@ -1,6 +1,6 @@
 /* One device joins a port, as a ladder. The header shows the port itself. */
 {
-  const { join, VLAN, PORT } = Dot1x, fig = Kit.mount('dot1x-join');
+  const { join, VLAN, PORT } = Dot1x, fig = Kit.mount('dot1x-join', { read: true });
   if (fig) {
     const { $, player } = fig, s = { dev: 'tls', fault: 'none' }, ST = 1.5, ladder = new Kit.Ladder($('stage'), ['PC', 'SW1', 'AS'], fig.choose, ['PC', 'Printer', 'SW1', 'AS']);
     /* The cable between the device and SW1: a solid bar while the port blocks, the yellow band while it is open. */

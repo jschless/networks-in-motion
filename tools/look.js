@@ -13,7 +13,7 @@ const server = http.createServer((q, r) => { const f = path.join(out, 'site', pa
 let bad = 0; const fail = (...x) => { bad++; console.log('PROBLEM', ...x); };
 server.listen(0, async () => {
   const url = `http://localhost:${server.address().port}/${name}.html`, b = await chromium.launch();
-  const open = async (w, colorScheme, tag) => { const p = await b.newPage({ viewport: { width: w, height: 900 }, colorScheme }); p.on('pageerror', e => fail(tag, e.message)); await p.goto(url); await p.waitForTimeout(400); return p; };
+  const open = async (w, colorScheme, tag) => { const p = await b.newPage({ viewport: { width: w, height: 900 }, colorScheme }); p.on('pageerror', e => fail(tag, e.message)); p.on('console', m => { if (m.type() === 'warning') fail(tag, m.text()); }); await p.goto(url); await p.waitForTimeout(400); return p; };
   try {
     await Promise.all([[1280, 'light'], [720, 'light'], [390, 'dark'], [360, 'dark']].map(async ([w, c]) => {
       const p = await open(w, c, w), sw = await p.evaluate(() => document.documentElement.scrollWidth); if (sw > w) fail(w, 'page is', sw, 'px wide');

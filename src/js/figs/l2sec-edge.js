@@ -1,6 +1,6 @@
 /* One access switch, one intruder, three protections that build on each other */
 {
-  const { MAC, IP, PORT, NEEDS, dots, edge } = L2sec, { Topology } = Kit, fig = Kit.mount('l2sec-edge');
+  const { MAC, IP, PORT, NEEDS, dots, edge } = L2sec, { Topology } = Kit, fig = Kit.mount('l2sec-edge', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2.2, s = { event: 'arp', level: 2, mistake: 'none', look: 'S1' };
     const topo = new Topology($('stage'), { nodes: { S1: { x: 0.45, y: 0.5, sw: 1 }, R1: { x: 0.86, y: 0.5 } }, hosts: [{ id: 'A', x: 0.08, y: 0.14 }, { id: 'X', x: 0.08, y: 0.5 }, { id: 'P', x: 0.08, y: 0.86 }],

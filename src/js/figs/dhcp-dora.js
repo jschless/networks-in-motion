@@ -1,6 +1,6 @@
 /* DORA through a relay, as a ladder */
 {
-  const { ZERO, IP, dora, word } = Dhcp, fig = Kit.mount('dhcp-dora');
+  const { ZERO, IP, dora, word } = Dhcp, fig = Kit.mount('dhcp-dora', { read: true });
   if (fig) {
     const { $, player } = fig, s = { fault: 'none', reply: 'unicast', o82: 'on' }, ST = 1.5, ladder = new Kit.Ladder($('stage'), ['PC', 'R1', 'S1'], fig.choose, ['PC', 'Printer', 'S1', 'S2']);
     const KIND = { Bound: 'done', 'Self-assigned': 'gap' };

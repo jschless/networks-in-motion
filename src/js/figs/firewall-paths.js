@@ -1,6 +1,6 @@
 /* One connection, two firewalls: who has seen what */
 {
-  const { T2, CLIENT, IDLE, paths } = Firewall, fig = Kit.mount('firewall-paths', { tall: true });
+  const { T2, CLIENT, IDLE, paths } = Firewall, fig = Kit.mount('firewall-paths', { read: true, tall: true });
   if (fig) {
     const { $, player } = fig, s = { event: 'open', back: 'other', pair: 'alone', look: 'FW2' }, HOP = 0.45;
     const LINKS = [['A', 'R1'], ['R1', 'FW1'], ['R1', 'FW2'], ['FW1', 'FW2'], ['FW1', 'R2'], ['FW2', 'R2'], ['R2', 'S']];

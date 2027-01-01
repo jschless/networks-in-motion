@@ -1,6 +1,6 @@
 /* Longest prefix match, bit by bit */
 {
-  const F = Forwarding, fig = Kit.mount('fwd-lpm', { wire: false });
+  const F = Forwarding, fig = Kit.mount('fwd-lpm', { read: true, wire: false });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { dst: '10.1.5.77', from: 'both' }, stage = $('stage'), esc = Kit.esc;
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('role', 'img'); svg.style.cssText = 'display:block;width:100%'; stage.append(svg);

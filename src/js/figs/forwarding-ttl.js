@@ -1,6 +1,6 @@
 /* Traceroute: what a TTL of zero is good for */
 {
-  const F = Forwarding, fig = Kit.mount('fwd-ttl');
+  const F = Forwarding, fig = Kit.mount('fwd-ttl', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 1.5, s = { path: 'ok' }, ladder = new Kit.Ladder($('stage'), ['A', 'R1', 'R2', 'B'], fig.choose, ['A', 'B']);
     const WHAT = { probe: e => ({ label: `UDP, TTL ${e.ttl}`, short: `TTL ${e.ttl}` }), exceeded: () => ({ label: 'Time exceeded', short: 'Exceeded' }), port: () => ({ label: 'Port unreachable', short: 'No port' }) }, NAME = { probe: 'Probe', exceeded: 'Time exceeded', port: 'Port unreachable' };

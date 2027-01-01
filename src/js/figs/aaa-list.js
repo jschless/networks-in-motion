@@ -1,6 +1,6 @@
 /* A method list, walked one method at a time */
 {
-  const { evaluate, WORDS } = Aaa, P = AaaPackets, fig = Kit.mount('aaa-list');
+  const { evaluate, WORDS } = Aaa, P = AaaPackets, fig = Kit.mount('aaa-list', { read: true });
   if (fig) {
     const { $, player } = fig, s = { who: 'ana', servers: 'down', list: 'tacloc', author: 'tacloc', line: 'vty' }, up = { T1: 'down', T2: 'down' };
     const SET = { up: ['up', 'up'], one: ['down', 'up'], down: ['down', 'down'], key: ['key', 'key'] };

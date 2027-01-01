@@ -1,6 +1,6 @@
 /* A device without a supplicant, in seconds */
 {
-  const { wait, VLAN } = Dot1x, fig = Kit.mount('dot1x-wait');
+  const { wait, VLAN } = Dot1x, fig = Kit.mount('dot1x-wait', { read: true });
   if (fig) {
     const { $, player } = fig, s = { dev: 'pc', tx: 30, reauth: 2, start: 'dot1x' }, T = 24;
     const topo = new Kit.Topology($('stage'), { nodes: { SW1: { x: 0.5, y: 0.5, sw: 1 } }, hosts: [{ id: 'P', x: 0.1, y: 0.5 }, { id: 'AS', x: 0.9, y: 0.22 }, { id: 'D', x: 0.9, y: 0.78 }], links: [['P', 'SW1'], ['SW1', 'AS'], ['SW1', 'D']].map(([a, b]) => ({ id: a + '-' + b, a, b })), onNode: () => {}, onPacket: fig.choose });

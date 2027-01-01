@@ -1,6 +1,6 @@
 /* One ping across two routers */
 {
-  const F = Forwarding, { Topology } = Kit, fig = Kit.mount('fwd-hop');
+  const F = Forwarding, { Topology } = Kit, fig = Kit.mount('fwd-hop', { read: true });
   if (fig) {
     /* Hosts have caches too, so here they can be clicked like any other device. */
     class Hosts extends Topology {

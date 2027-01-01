@@ -1,6 +1,6 @@
 /* One login, gate by gate */
 {
-  const D = Devsec, fig = Kit.mount('devsec-login');
+  const D = Devsec, fig = Kit.mount('devsec-login', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 1.5, s = { from: 'mgmt', app: 'ssh', acl: 'in', input: 'ssh', copp: 'off', key: 'known' }, ladders = {}, fp = k => DevsecKeys.host[k].fp;
     const GATE = { copp: ['Policy', 'Control-plane policy'], port: ['Port', 'Transport input'], acl: ['ACL', 'VTY access list'], key: ['Key', 'Host key, checked by the client'], login: ['Login', 'Name and password'] };

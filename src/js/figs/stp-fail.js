@@ -1,6 +1,6 @@
 /* Failover: cut or repair a link and watch RSTP or 802.1D react. */
 {
-  const { SW, LINKS, run, portNo, show } = Stp, { Topology } = Kit, fig = Kit.mount('stp-fail');
+  const { SW, LINKS, run, portNo, show } = Stp, { Topology } = Kit, fig = Kit.mount('stp-fail', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { mode: 'rstp', event: 'cut', id: 'S1-S3', look: 'S3' };
     const names = l => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]), uniq = l => [...new Set(l)], es = (l, one, many) => (l.length > 1 ? many : one);

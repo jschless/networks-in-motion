@@ -1,6 +1,6 @@
 /* One firewall, three zones: each packet meets the session table, the zones and the policy */
 {
-  const { IP, IF, FLOWS, SERVICE, zones } = Firewall, fig = Kit.mount('firewall-zones', { tall: true });
+  const { IP, IF, FLOWS, SERVICE, zones } = Firewall, fig = Kit.mount('firewall-zones', { read: true, tall: true });
   if (fig) {
     const { $, player } = fig, s = { who: 'as', policy: 'inspect', proto: 'tcp', unzoned: [], look: 'FW' };
     const LINKS = [['A', 'FW'], ['B', 'FW'], ['W', 'FW'], ['FW', 'ISP'], ['ISP', 'S'], ['ISP', 'X']], SIDE = { 'A-FW': 'A', 'B-FW': 'B', 'W-FW': 'W', 'FW-ISP': 'ISP' }, ZONE = { A: 'inside', B: 'inside', W: 'dmz', ISP: 'outside' };
@@ -24,7 +24,7 @@
         v.nodes.FW = { sel: s.look === 'FW', badge: 'firewall', tone: st.session ? 'done' : '' }; v.nodes.ISP = { sel: s.look === 'ISP' };
         let leg = 0, legs = way.length - 1;
         if (P) {
-          const before = split, after = legs - split, arrive = Math.min(1, before ? (t - e.a) / (e.at - e.a) : 1), leave = e.v.ok && after ? Math.max(0, Math.min(1, (t - e.go) / 0.9)) : 0;
+          const before = split, after = legs - split, arrive = Math.max(0, Math.min(1, before ? (t - e.a) / (e.at - e.a) : 1)), leave = e.v.ok && after ? Math.max(0, Math.min(1, (t - e.go) / 0.9)) : 0;
           const run = (from, k, u) => { const q = Math.min(k - 1e-6, u * k), j = Math.floor(q); return [from + j, q - j]; };
           let at, p; if (leave > 0) { [at, p] = run(split, after, leave); } else if (before) { [at, p] = run(0, before, arrive); } else { at = 0; p = 0; }
           leg = at; const lost = decided && !e.v.ok;

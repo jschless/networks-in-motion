@@ -56,6 +56,7 @@
    "qos",
    "ipsec",
    "dmvpn",
+   "remote",
    "multicast"
   ]
  },
@@ -68,8 +69,20 @@
    "ibgp",
    "isis",
    "mpls",
+   "segroute",
    "l3vpn",
+   "l2vpn",
    "evpn"
+  ]
+ },
+ {
+  "part": "Data center",
+  "chapters": [
+   "fabric",
+   "dci",
+   "loadbal",
+   "lossless",
+   "hostnet"
   ]
  },
  {

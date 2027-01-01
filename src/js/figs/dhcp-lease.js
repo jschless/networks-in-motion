@@ -1,6 +1,6 @@
 /* One lease over 16 hours */
 {
-  const { H, END, OUR, lease, span, word } = Dhcp, fig = Kit.mount('dhcp-lease');
+  const { H, END, OUR, lease, span, word } = Dhcp, fig = Kit.mount('dhcp-lease', { read: true });
   if (fig) {
     const { $, player } = fig, s = { dies: '2', down: '5.25', renew: 'open', partner: 'no' }, KIND = { Bound: 'done', Renewing: 'wait', Rebinding: 'work', 'No address': 'gap' }, SHORT = { Renewing: 'Renew', Rebinding: 'Rebind', 'No address': 'None' };
     const topo = Object.fromEntries(['no', 'yes'].map(p => { const box = document.createElement('div'); $('stage').append(box);

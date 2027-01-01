@@ -1,6 +1,6 @@
 /* One login and two commands, as the messages between a person, a device and an AAA server */
 {
-  const { login, KEY, OLD } = Aaa, P = AaaPackets, fig = Kit.mount('aaa-login');
+  const { login, KEY, OLD } = Aaa, P = AaaPackets, fig = Kit.mount('aaa-login', { read: true });
   if (fig) {
     const { $, player } = fig, s = { proto: 'tac', fault: 'deny', view: 'clear' }, ST = 1.4, ladder = new Kit.Ladder($('stage'), ['Ana', 'R1', 'T1'], fig.choose, ['Ana', 'T1']);
     const load = at => {

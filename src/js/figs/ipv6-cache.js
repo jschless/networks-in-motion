@@ -1,6 +1,6 @@
 /* One neighbor cache entry */
 {
-  const { cache, BADDR } = Ipv6, fig = Kit.mount('ipv6-cache');
+  const { cache, BADDR } = Ipv6, fig = Kit.mount('ipv6-cache', { read: true });
   if (fig) {
     const { $, player } = fig, s = { event: 'die', traffic: 'udp' }, ST = 1.6, IOS = { INCOMPLETE: 'INCMP', REACHABLE: 'REACH', '': 'gone' };
     /* The kit draws every ladder message in magenta. Data is teal, so it is recolored after each redraw. */

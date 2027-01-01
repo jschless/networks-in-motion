@@ -1,6 +1,6 @@
 /* Port security: arrivals against a maximum, sticky learning and a violation mode */
 {
-  const { MAC, dots, port } = L2sec, { Topology } = Kit, fig = Kit.mount('l2sec-port');
+  const { MAC, dots, port } = L2sec, { Topology } = Kit, fig = Kit.mount('l2sec-port', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { story: 'desk', max: 1, learn: 'dynamic', mode: 'shutdown' };
     let topo, away = [];

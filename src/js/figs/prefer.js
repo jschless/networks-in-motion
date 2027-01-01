@@ -1,6 +1,6 @@
 /* Which route wins */
 {
-  const { OFFERS, prefer } = Segment, { Topology } = Kit, fig = Kit.mount('pref', { wire: false });
+  const { OFFERS, prefer } = Segment, { Topology } = Kit, fig = Kit.mount('pref', { read: true, wire: false });
   if (fig) {
     const { $, player } = fig, ST = 2, off = new Set(), ys = [0.12, 0.31, 0.5, 0.69, 0.88], nodes = { R1: { x: 0.13, y: 0.5 } };
     OFFERS.forEach((o, i) => (nodes[o.r] = { x: 0.6, y: ys[i], side: 1 }));

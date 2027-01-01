@@ -1,6 +1,6 @@
 /* What a static route's next hop resolves to */
 {
-  const { DEST, FORM, next } = Statics, { Topology } = Kit, fig = Kit.mount('static-next');
+  const { DEST, FORM, next } = Statics, { Topology } = Kit, fig = Kit.mount('static-next', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { form: 'if', cond: 'ok' };
     const topo = new Topology($('stage'), { nodes: { R1: { x: 0.34, y: 0.5 }, R2: { x: 0.68, y: 0.17, up: 1 }, R3: { x: 0.68, y: 0.48 }, R4: { x: 0.68, y: 0.84 } }, hosts: [{ id: 'A', x: 0.07, y: 0.5 }, { id: 'B', x: 0.94, y: 0.3 }], links: [['A', 'R1'], ['R1', 'R2'], ['R1', 'R3'], ['R1', 'R4'], ['R2', 'B'], ['R3', 'B']].map(([a, b]) => ({ id: a + '-' + b, a, b })), onNode: () => player.show(), onPacket: fig.choose });

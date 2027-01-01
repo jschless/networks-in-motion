@@ -1,6 +1,6 @@
 /* The flow cache: when a flow becomes a record, and when the record can be read */
 {
-  const Mon = Monitoring, fig = Kit.mount('monitoring-flow');
+  const Mon = Monitoring, fig = Kit.mount('monitoring-flow', { read: true });
   if (fig) {
     const { player } = fig, s = { active: 60, sample: 1, collector: 'ready' }, TITLE = { backup: 'Backup', web: 'Web page', dns: 'DNS query' }, low = id => (id === 'dns' ? TITLE.dns : TITLE[id].toLowerCase());
     const topo = new Kit.Topology(fig.$('stage'), { nodes: { R1: { x: 0.45, y: 0.66 } }, hosts: [{ id: 'A', x: 0.08, y: 0.66 }, { id: 'B', x: 0.92, y: 0.66 }, { id: 'M', x: 0.45, y: 0.1 }], links: [['A', 'R1'], ['R1', 'B'], ['R1', 'M']].map(([a, b]) => ({ id: `${a}-${b}`, a, b })), onNode: () => player.show(), onPacket: fig.choose });

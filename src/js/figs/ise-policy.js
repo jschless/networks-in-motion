@@ -1,6 +1,6 @@
 /* One request read against policy sets, login rules and access rules */
 {
-  const M = Ise, fig = Kit.mount('ise-policy', { tall: true });
+  const M = Ise, fig = Kit.mount('ise-policy', { read: true, tall: true });
   if (fig) {
     const { $, player } = fig, ST = 1.4, stage = $('stage'), esc = Kit.esc, KIND = ['set', 'authc', 'authz'], TITLE = { set: '1  Policy set', authc: '2  Login: who is it?', authz: '3  Access: what may it do?' };
     const s = { dev: 'printer', fault: 'none', missing: 'continue', pick: 'printers', p: M.start() };

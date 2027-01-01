@@ -1,6 +1,6 @@
 /* MAC learning */
 {
-  const { HOSTS, talk } = Switching, { Topology } = Kit, fig = Kit.mount('mac');
+  const { HOSTS, talk } = Switching, { Topology } = Kit, fig = Kit.mount('mac', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { to: 'B', start: 'empty', trunk: 'both', look: 'S1' }, KIND = { request: 'ARP', gateway: 'ARP', reply: 'ARP' };
     const spot = { A: [0.08, 0.24], C: [0.08, 0.78], B: [0.92, 0.16], E: [0.92, 0.5], D: [0.92, 0.84] };

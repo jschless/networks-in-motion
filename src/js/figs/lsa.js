@@ -4,7 +4,7 @@
   const { Topology, Ladder, Player, Inspector, setHTML, table, cli, choices } = Kit;
   const $ = id => document.getElementById(id);
   const build = (name, look, key, kind) => {
-    const fig = Kit.mount(name, { tall: true, side: `<div class="side"><h4 id="${name}-dbh"></h4><div class="db" id="${name}-db"></div></div>` });
+    const fig = Kit.mount(name, { read: true, tall: true, side: `<div class="side"><h4 id="${name}-dbh"></h4><div class="db" id="${name}-db"></div></div>` });
     if (!fig) return;
     const { lsdb, flood, held, IN, RID: ID, NAME } = Areas, RS = Object.keys(ID), STEP = 1.5, SHORT = { 1: 'Router', 2: 'Network', 3: 'Summary', 4: 'ASBR sum.', 5: 'External', 7: 'NSSA ext.' };
     const s = { kind: 'normal', look: 'R5', key: null };
@@ -47,8 +47,7 @@
           const seg = h.area === 1, a = seg ? (q < 0.5 ? h.from : 'SW') : h.from, b = seg ? (q < 0.5 ? 'SW' : h.to) : h.to; if (seg) q = (q % 0.5) * 2;
           v.moving.push({ kind: 'slip', key: String(i), from: a, to: b, p: 0.15 + q * 0.7, text: 'Type ' + L.type, short: 'T' + L.type }); });
         topo.update(v);
-        $((name + '-say')).setAttribute('aria-live', playing ? 'off' : 'polite');
-        setHTML($((name + '-say')), Kit.esc(says(L) + ends(L)));
+        fig.say(says(L) + ends(L), playing);
         const list = f.hops.map((h, i) => ({ key: String(i), text: 'LS Update', sub: `${h.from} to ${h.to}, area ${h.area}${h.area === 1 && h.from !== 'R3' ? ', to the DR' : ''}` }));
         if (!playing) { const k = String(hopPick ?? Math.max(0, f.hops.findIndex(h => p < (h.step + 1) * STEP))); wire.show(list, k, () => Packets.areaHop(L, f.hops[k]), s.kind + s.key + k); }
       };

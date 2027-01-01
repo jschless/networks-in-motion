@@ -1,6 +1,6 @@
 /* The server changes its mind about a connected device */
 {
-  const M = Ise, fig = Kit.mount('ise-coa');
+  const M = Ise, fig = Kit.mount('ise-coa', { read: true });
   /* The ladder has no room for the states of S1 and NAC on a phone. The lanes show them. */
   if (fig) {
     const { $, player } = fig, s = { act: 'reauth', change: 'vlan', fault: 'none' }, ST = 1.5, NAME = { P: 'Printer', S1: 'S1', NAC: 'NAC' };

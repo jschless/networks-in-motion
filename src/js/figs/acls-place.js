@@ -1,6 +1,6 @@
 /* One list, six places, six flows */
 {
-  const X = Acls, { Topology } = Kit, fig = Kit.mount('acls-place', { tall: true });
+  const X = Acls, { Topology } = Kit, fig = Kit.mount('acls-place', { read: true, tall: true });
   if (fig) {
     const { $, player } = fig, s = { list: 'short', port: 'Gi0/1', dir: 'in', look: 'R1' }, OF = Object.fromEntries(Object.entries(X.IF).map(([l, p]) => [p, l]));
     const check = (k, v) => { const e = [...$('set').querySelectorAll(`input[name="acls-place-${k}"]`)].find(x => x.value === v); if (e) e.checked = true; s[k] = v; };

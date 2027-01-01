@@ -1,6 +1,6 @@
 /* The order of operations, with an ACL that names one of the two addresses */
 {
-  const { order, at } = NatModel, fig = Kit.mount('nat-order');
+  const { order, at } = NatModel, fig = Kit.mount('nat-order', { read: true });
   if (fig) {
     const { $, player } = fig, s = { dir: 'in', iface: 'out', addr: 'private' }, ST = 1.4, X = [0.05, 0.24, 0.42, 0.6, 0.78, 0.95];
     const make = dir => { const ids = order({ ...s, dir }).seq, [l, r] = dir === 'out' ? ['A', 'S'] : ['S', 'W'], all = [l, ...ids, r], box = document.createElement('div'); $('stage').append(box);

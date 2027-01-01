@@ -1,6 +1,6 @@
 /* Summarization hides a flap */
 {
-  const { flap, NET } = Segment, { Topology } = Kit, fig = Kit.mount('sum');
+  const { flap, NET } = Segment, { Topology } = Kit, fig = Kit.mount('sum', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { on: false, down: [], look: 'R5' };
     let f, flipped = null;

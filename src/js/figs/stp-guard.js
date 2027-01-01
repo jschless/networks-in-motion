@@ -1,6 +1,6 @@
 /* Protection: three things that go wrong at the edge, five ways to be prepared. */
 {
-  const { GSW, GPORT, guard, show } = Stp, { Topology } = Kit, fig = Kit.mount('stp-guard');
+  const { GSW, GPORT, guard, show } = Stp, { Topology } = Kit, fig = Kit.mount('stp-guard', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { event: 'rogue', guard: 'none', look: 'S3' };
     const NAME = { none: 'No protection', root: 'Root guard', bpdu: 'BPDU guard', loop: 'Loop guard', filter: 'BPDU filter' };

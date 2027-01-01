@@ -1,6 +1,6 @@
 /* From MAC and prefix to address, group and multicast MAC */
 {
-  const { derive, parse, short, macBytes, macText } = Ipv6, fig = Kit.mount('ipv6-lab');
+  const { derive, parse, short, macBytes, macText } = Ipv6, fig = Kit.mount('ipv6-lab', { read: true });
   if (fig) {
     const { $, player } = fig, s = { how: 'eui', prefix: '2001:db8:10::', mac: '02:00:00:12:34:56' }, stage = $('stage'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), ROW = 50;
     svg.setAttribute('role', 'img'); svg.style.display = 'block'; svg.style.width = '100%'; stage.append(svg);

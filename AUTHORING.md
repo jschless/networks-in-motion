@@ -101,3 +101,7 @@ Find syntax you aren't sure about in the cEOS labs, or with WebSearch in vendor 
     python tools/check_configs.py CONFIG …   needs Batfish
 
 You are done when all three are clean, you have looked at every picture at both widths, and you have read every narration sentence.
+
+## Time and rounding
+
+A frame can land a hair before the step it belongs to. Clamp before you divide and floor: `Math.max(0, t - start)`. `tools/look.js` reports packets with nowhere to go as problems.

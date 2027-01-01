@@ -3,7 +3,7 @@
   const { ROUTERS, LINKS, spf, cutLink, adjacency, RID, nodes, hosts, names, dur, routeLines } = OspfFig;
   const { Topology, Ladder, Player, Inspector, setHTML, table, cli, choices } = Kit;
   const $ = id => document.getElementById(id);
-  const fig = Kit.mount('adj');
+  const fig = Kit.mount('adj', { read: true });
   if (fig) {
     let pick = null, pickAt = -1;
     const player = fig.player, choose = k => { player.pause(); pick = k; pickAt = player.t; player.show(); };
@@ -23,8 +23,7 @@
           wire.show(list.map(x => ({ key: x.key, text: x.e.label, sub: `${x.e.from} to ${x.e.to}${x.e.drop ? ', dropped' : ''}` })), key, () => Packets.adjacent(m.ev[key], m.cfg, fault), fault + key);
           ladder.update(m.ev, pos, key);
         } else ladder.update(m.ev, pos);
-        $('adj-say').setAttribute('aria-live', playing ? 'off' : 'polite');
-        setHTML($('adj-say'), Kit.esc(e.note));
+        fig.say(e.note, playing);
         setHTML($('adj-table'), table(['', 'R1', 'R2'], [{ cells: ['State', st.R1, st.R2] }, ...rows.map(([k, name]) => ({ hot: m.diff.includes(k), cells: [m.diff.includes(k) ? name + ' ≠' : name, m.cfg.R1[k], m.cfg.R2[k]] }))]));
         const s2 = { Down: '', Init: 'INIT', '2-Way': '2WAY', ExStart: 'EXSTART', Exchange: 'EXCHANGE', Loading: 'LOADING', Full: 'FULL' };
         const one = (r, o) => { const seen = st[r] !== 'Down';

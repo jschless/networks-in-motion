@@ -1,6 +1,6 @@
 /* Which member does each flow use? */
 {
-  const { SETS, INPUTS, spreadFlows, CAP } = Lag, { Topology } = Kit, fig = Kit.mount('lag-hash', { tall: true });
+  const { SETS, INPUTS, spreadFlows, CAP } = Lag, { Topology } = Kit, fig = Kit.mount('lag-hash', { read: true, tall: true });
   if (fig) {
     const { $, player } = fig, ST = 1.6, M = [1, 2, 3, 4], s = { set: 'router', by: 'mac', cut: [] }, KEY = { mac: 'src-mac', ip: 'src-dst-ip', port: 'src-dst-mixed-ip-port' };
     const y = { 1: 0.1, 2: 0.35, 3: 0.6, 4: 0.85 }, toggle = m => { s.cut = s.cut.includes(m) ? s.cut.filter(x => x !== m) : [...s.cut, m]; load('end'); };

@@ -1,6 +1,6 @@
 /* Sessions through a NAT router: the table fills, and each packet is compared before and after */
 {
-  const { IP, POOL, run, at } = NatModel, fig = Kit.mount('nat-walk', { tall: true });
+  const { IP, POOL, run, at } = NatModel, fig = Kit.mount('nat-walk', { read: true, tall: true });
   if (fig) {
     const { $, player } = fig, s = { type: 'pat', who: 'in', proto: 'tcp', fault: 'none', look: 'R1' };
     const LINKS = [['A', 'R1'], ['B', 'R1'], ['W', 'R1'], ['R1', 'ISP'], ['ISP', 'S']];

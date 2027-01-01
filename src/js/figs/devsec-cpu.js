@@ -1,6 +1,6 @@
 /* The CPU and the buckets in front of it */
 {
-  const D = Devsec, fig = Kit.mount('devsec-cpu', { tall: true });
+  const D = Devsec, fig = Kit.mount('devsec-cpu', { read: 'counter', tall: true });
   if (fig) {
     const { $, player } = fig, SC = 6, s = { policy: 'none', flood: 'ping', pick: 'routing', rates: {} }, stage = $('stage'), esc = Kit.esc, num = n => Math.round(n).toLocaleString('en-US');
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'Four kinds of traffic on their way to the CPU of R1, and transit traffic that passes below'); svg.style.cssText = 'display:block;width:100%'; stage.append(svg);

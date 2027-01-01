@@ -1,6 +1,6 @@
 /* Several sources offer one prefix. One gets into the table. */
 {
-  const { PREFIX, ORDER, SRC, VENDOR, rib } = Statics, { Topology, esc } = Kit, fig = Kit.mount('static-rib', { wire: false });
+  const { PREFIX, ORDER, SRC, VENDOR, rib } = Statics, { Topology, esc } = Kit, fig = Kit.mount('static-rib', { read: true, wire: false });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { vendor: 'ios', on: new Set(['static', 'ospf', 'eigrp', 'ebgp']), dist: { ios: {}, junos: {}, eos: {} }, tune: 'static' };
     const NODE = { R2: 'static', R3: 'ospf', R4: 'eigrp', R5: 'ebgp' }, SHOW = ['connected', 'static', 'ospf', 'eigrp', 'ebgp'], MSG = { ospf: ['OSPF Update', 'LSU'], eigrp: ['EIGRP Update', 'EIGRP'], ebgp: ['BGP Update', 'BGP'] };

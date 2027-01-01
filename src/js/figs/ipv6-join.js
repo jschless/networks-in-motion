@@ -1,6 +1,6 @@
 /* A host joins an IPv6 LAN */
 {
-  const { MAC, WEB, R1LL, NET, join, short, parse } = Ipv6, fig = Kit.mount('ipv6-join');
+  const { MAC, WEB, R1LL, NET, join, short, parse } = Ipv6, fig = Kit.mount('ipv6-join', { read: true });
   if (fig) {
     const { $, player } = fig, s = { ra: 'a', iid: 'stable', fault: 'none', look: 'R1' }, ST = 2, dots = m => m.replace(/:/g, '').replace(/(.{4})(?=.)/g, '$1.');
     const PORT = { A: 'Gi0/1', B: 'Gi0/2', R1: 'Gi0/24' }, links = [['A', 'S1'], ['B', 'S1'], ['S1', 'R1'], ['R1', 'S']];

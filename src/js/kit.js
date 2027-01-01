@@ -107,7 +107,9 @@
         e.g.setAttribute('aria-label', `Look inside ${id}${v.badge ? ', ' + v.badge : ''}`);
       }
       const at = [];
-      this.moving.innerHTML = (view.moving || []).map(m => {
+      /* A packet with nowhere to go is a mistake in the figure. Leave it out, so that playback goes on, and say so. */
+      const known = m => { const ok = [m.from, m.to].every(x => this.nodes[x] || this.hosts.some(h => h.id === x)); if (!ok) console.warn(`No such place: ${m.from} to ${m.to}`); return ok; };
+      this.moving.innerHTML = (view.moving || []).filter(known).map(m => {
         const a = this.pos(m.from), b = this.pos(m.to), d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         let x = lerp(a.x, b.x, m.p), y = lerp(a.y, b.y, m.p);
         if (m.kind === 'slip') {
@@ -297,7 +299,9 @@
     b.innerHTML = `<div class="stage" id="${name}-stage"></div><p class="say" id="${name}-say"></p>${side}<div class="player" id="${name}-player"></div>${wire ? `<div class="wire" id="${name}-wire"></div>` : ''}<pre class="cli${tall ? ' tall' : ''}" id="${name}-cli" tabindex="0" aria-label="Device output"></pre>`;
     const $ = k => document.getElementById(`${name}-${k}`), player = new Player($('player'), name);
     const say = (text, playing) => {
-      if (read && $('say').textContent !== text) {
+      /* A running counter is one sentence whose numbers change. It doesn't hold the figure up each time. */
+      const digits = x => x.replace(/\d+([.,]\d+)*/g, '#'), counts = read === 'counter' && digits($('say').textContent) === digits(text);
+      if (read && !counts && $('say').textContent !== text) {
         const need = 0.4 + $('say').textContent.split(' ').length * 0.17;
         if (playing && player.on && $('say').textContent && player.shown < need) { player.hold = need - player.shown; player.t = player.was; return; }
         player.shown = 0;

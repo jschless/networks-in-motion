@@ -3,7 +3,7 @@
   const { ROUTERS, LINKS, spf, cutLink, adjacency, RID, nodes, hosts, names, dur, routeLines } = OspfFig;
   const { Topology, Ladder, Player, Inspector, setHTML, table, cli, choices } = Kit;
   const $ = id => document.getElementById(id);
-  const fig = Kit.mount('spf', { wire: false });
+  const fig = Kit.mount('spf', { read: true, wire: false });
   if (fig) {
     const links = LINKS.map(l => ({ ...l })), s = { root: 'R1', sel: 'R1-R2' }, STEP = 1.6;
     const player = fig.player, box = $('spf-cost'), sel = () => links.find(l => l.id === s.sel);
@@ -24,8 +24,7 @@
         const text = (i === 0 ? `${s.root} puts itself in the tree at cost 0.` : `${st.confirm} is the cheapest candidate, so its cost of ${S[st.confirm].cost} is final.`)
           + (good.length ? ' ' + good.map(q => how[q.result](q)).join('. ') + '.' : '') + (bad.length ? ' ' + bad.map(q => `Reaching ${q.to} this way would cost ${q.cost}, no better than ${q.best}`).join('. ') + '.' : '')
           + (i === n - 1 ? ' Every router is in the tree.' : '');
-        $('spf-say').setAttribute('aria-live', playing ? 'off' : 'polite');
-        setHTML($('spf-say'), Kit.esc(text));
+        fig.say(text, playing);
         setHTML($('spf-table'), table(['Router', 'Status', 'Cost', 'Reached from'], ROUTERS.map(r => ({ sel: r === s.root, hot: r === st.confirm, cells: [r, { tree: 'in tree', candidate: 'candidate', unseen: 'not seen' }[S[r].status], S[r].cost ?? '–', S[r].via.join(', ') || '–'] }))));
         const done = ROUTERS.filter(r => r !== s.root && S[r].status === 'tree');
         setHTML($('spf-cli'), cli(s.root, 'show ip route ospf', done.length ? done.flatMap(r => routeLines(r, S[r].cost, S[r].hops, s.root, '00:00:12', r === st.confirm)) : [{ text: '(no routes yet)' }]));

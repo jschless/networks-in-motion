@@ -1,6 +1,6 @@
 /* DR election */
 {
-  const { election, pairState, RS } = Segment, { Topology } = Kit, fig = Kit.mount('dr');
+  const { election, pairState, RS } = Segment, { Topology } = Kit, fig = Kit.mount('dr', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { scene: 'boot', look: 'R1', pri: { R1: 1, R2: 1, R3: 1, R4: 1 } }, id = r => Array(4).fill(r[1]).join('.');
     let ev;

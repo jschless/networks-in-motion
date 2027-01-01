@@ -1,6 +1,6 @@
 /* One NTP exchange, and what it can't see */
 {
-  const M = Monitoring, fig = Kit.mount('monitoring-ntp');
+  const M = Monitoring, fig = Kit.mount('monitoring-ntp', { read: true });
   if (fig) {
     const { player } = fig, s = { err: 40, out: 10, back: 90, server: 'good', auth: 'off' }, SCALE = 0.04;
     const ladder = new Kit.Ladder(fig.$('stage'), ['R1', 'NTP'], fig.choose, ['NTP']);

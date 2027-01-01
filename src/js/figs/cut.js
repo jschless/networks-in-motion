@@ -3,9 +3,9 @@
   const { ROUTERS, LINKS, spf, cutLink, adjacency, RID, nodes, hosts, names, dur, routeLines } = OspfFig;
   const { Topology, Ladder, Player, Inspector, setHTML, table, cli, choices } = Kit;
   const $ = id => document.getElementById(id);
-  const fig = Kit.mount('cut');
+  const fig = Kit.mount('cut', { read: true });
   if (fig) {
-    const say = $('cut-say'), tab = $('cut-table'), out = $('cut-cli');
+    const tab = $('cut-table'), out = $('cut-cli');
     const s = { cut: 'R4-R6', detect: 10, spf: 50, look: 'R1' };
     const player = fig.player;
     let pick = null, pickAt = -1;
@@ -96,8 +96,7 @@
           const keys = [...live, ...past], key = keys.includes(pick) ? pick : keys[0];
           wire.show(keys.map(name), key, () => { const [t, i, j] = key.split('.'); return t === 'd' ? Packets.data(pk[i][j], +j, +i + 1) : Packets.flooded(sim.msgs[i], s.cut, s.detect === 10); }, key && [key, s.cut, s.detect, s.spf].join());
         }
-        say.setAttribute('aria-live', playing ? 'off' : 'polite');
-        setHTML(say, Kit.esc([...notes].sort((a, b) => a.t - b.t).filter(n => n.t <= p + 0.01).pop().text));
+        fig.say([...notes].sort((a, b) => a.t - b.t).filter(n => n.t <= p + 0.01).pop().text, playing);
         setHTML(tab, table(['Router', 'Map', 'Next hop to R6', 'Cost'], ROUTERS.map(r => ({ sel: r === s.look, hot: down && ms >= N[r].fib && N[r].changed,
           cells: [r, down && p >= toPlay(N[r].map) ? 'new' : 'old', r === 'R6' ? 'itself' : fib[r].hops.join(', '), fib[r].cost] }))));
         const L = s.look, fresh = down && ms >= N[L].fib && N[L].changed;

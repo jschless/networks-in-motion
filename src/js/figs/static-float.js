@@ -1,6 +1,6 @@
 /* A floating static route on a site with two uplinks */
 {
-  const { FAULT, TARGET, DEAD, float } = Statics, { Topology } = Kit, fig = Kit.mount('static-float');
+  const { FAULT, TARGET, DEAD, float } = Statics, { Topology } = Kit, fig = Kit.mount('static-float', { read: true });
   if (fig) {
     const { $, player } = fig, s = { fault: 'far', track: 'none' }; let look = 'R1';
     const topo = new Topology($('stage'), { nodes: { R1: { x: 0.24, y: 0.55 }, S1: { x: 0.36, y: 0.16, sw: 1, up: 1 }, R2: { x: 0.64, y: 0.16, up: 1 }, R3: { x: 0.5, y: 0.86 }, R4: { x: 0.78, y: 0.55 } }, hosts: [{ id: 'A', x: 0.06, y: 0.55 }, { id: 'B', x: 0.95, y: 0.55 }],
@@ -22,7 +22,7 @@
         v.links['R1-S1'] = { ...v.links['R1-S1'], cost: 'Gi0/1', short: '0/1' }; v.links['R1-R3'] = { ...v.links['R1-R3'], cost: 'Gi0/2', short: '0/2' }; v.links[cutId].cut = bad;
         v.nodes = { R1: { badge: via === 'R2' ? 'via R2' : 'via R3', tone: m.moved(t) ? 'told' : '' }, S1: {}, R2: { badge: 'provider 1' }, R3: { badge: 'provider 2' }, R4: { badge: 'HQ' } }; v.nodes[look].sel = true;
         if (q < T) {
-          sent.forEach(p => { const go = p.ok ? [...p.path, ...[...p.path].reverse().slice(1)] : p.path, k = (t - p.t) / hop, i = Math.floor(k), n = go.length - 1; if (p.ok ? i < n : i < n - 1) v.moving.push({ kind: 'dot', key: `p${p.n}.${Math.min(1, i)}`, from: go[i], to: go[i + 1], p: k - i }); else if (!p.ok && k < n + 2) v.moving.push({ kind: 'dot', lost: true, from: go[n - 1], to: go[n], p: 0.72 }); });
+          sent.forEach(p => { const go = p.ok ? [...p.path, ...[...p.path].reverse().slice(1)] : p.path, k = Math.max(0, t - p.t) / hop, i = Math.floor(k), n = go.length - 1; if (p.ok ? i < n : i < n - 1) v.moving.push({ kind: 'dot', key: `p${p.n}.${Math.min(1, i)}`, from: go[i], to: go[i + 1], p: k - i }); else if (!p.ok && k < n + 2) v.moving.push({ kind: 'dot', lost: true, from: go[n - 1], to: go[n], p: 0.72 }); });
           const slide = (x, path, dead, key, text, short) => { const k = (t - x.t) / slow, i = Math.floor(k); if (k < 0 || i >= path.length - 1) return; const on = dead ? path.indexOf(dead[1]) : path.length; if (i + 1 < on) v.moving.push({ kind: 'slip', key, from: path[i], to: path[i + 1], p: k - i, text, short }); else if (i + 1 === on && k - i < 0.45) v.moving.push({ kind: 'slip', key, from: path[i], to: path[i + 1], p: k - i, text, short }); };
           m.probes.filter(p => p.sent).forEach(p => { const out = Statics.PATH[p.via].slice(1, -1), all = p.ok ? [...out, ...[...out].reverse().slice(1)] : out, back = (t - p.t) / slow >= out.length - 1; slide(p, all, p.ok ? null : DEAD[s.fault], (back ? 'r' : 's') + p.n, back ? 'Reply' : 'Probe', back ? 'Reply' : 'Probe'); });
           /* BFD is too fast to draw in full. One packet in four is shown. */

@@ -1,6 +1,6 @@
 /* One ping between VLANs under three designs */
 {
-  const M = Intervlan, fig = Kit.mount('ivr-ping');
+  const M = Intervlan, fig = Kit.mount('ivr-ping', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { way: 'stick', start: 'empty', look: null };
     const pt = (x, y) => ({ x, y }), spots = {

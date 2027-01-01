@@ -1,6 +1,6 @@
 /* Spanning tree and broadcast storms */
 {
-  const { SW, LINKS, stp, broadcast, portOf } = Switching, { Topology } = Kit, fig = Kit.mount('tree');
+  const { SW, LINKS, stp, broadcast, portOf } = Switching, { Topology } = Kit, fig = Kit.mount('tree', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { on: true, look: 'S3', pri: Object.fromEntries(SW.map(x => [x, 32768])) };
     const names = l => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]);

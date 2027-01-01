@@ -1,6 +1,6 @@
 /* Certainty adds up, probe by probe */
 {
-  const M = Ise, fig = Kit.mount('ise-profile', { wire: false });
+  const M = Ise, fig = Kit.mount('ise-profile', { read: true, wire: false });
   if (fig) {
     const { $, player } = fig, ST = 2, stage = $('stage'), esc = Kit.esc, s = { thing: 'printer', probes: 'dhcp' }, SHORT = { oui: 'MAC', class: 'class', host: 'name', lldp: 'LLDP', agent: 'browser', scan: 'scan' };
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('role', 'img'); svg.style.cssText = 'display:block;width:100%'; stage.append(svg);

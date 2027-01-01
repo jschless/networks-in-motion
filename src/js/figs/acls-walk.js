@@ -1,6 +1,6 @@
 /* One packet read against one list, line by line and bit by bit */
 {
-  const X = Acls, fig = Kit.mount('acls-walk', { tall: true });
+  const X = Acls, fig = Kit.mount('acls-walk', { read: true, tall: true });
   if (fig) {
     const { $, player } = fig, ST = 2, stage = $('stage'), esc = Kit.esc, s = { pkt: 'ssh', order: X.START, pick: 'admin', cmd: [] }; let q = { ...X.PACKETS.ssh };
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'The access list. Select a line to move or remove it.'); svg.style.cssText = 'display:block;width:100%'; stage.append(svg);

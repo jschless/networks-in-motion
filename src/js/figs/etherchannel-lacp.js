@@ -1,6 +1,6 @@
 /* LACP brings up a bundle */
 {
-  const { bundle, tree, LINK } = Lag, { Topology } = Kit, fig = Kit.mount('lag-lacp');
+  const { bundle, tree, LINK } = Lag, { Topology } = Kit, fig = Kit.mount('lag-lacp', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2, s = { mode1: 'active', mode2: 'active', fault: 'cable', alone: 'no', look: 'S1' };
     /* One node per port, so that parallel cables stay apart. The miswired version is a second drawing. */

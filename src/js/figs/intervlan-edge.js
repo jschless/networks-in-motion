@@ -1,6 +1,6 @@
 /* Where the layer 3 boundary sits */
 {
-  const M = Intervlan, fig = Kit.mount('ivr-edge', { wire: false });
+  const M = Intervlan, fig = Kit.mount('ivr-edge', { read: true, wire: false });
   if (fig) {
     const { $, player } = fig, ST = 3.2, s = { design: 'l2', fail: 'A1-D1', look: 'A1' }, RADIO = ['A1-D1', 'C1-D1', 'D1-D2', 'D1'];
     const at = (x, y, up) => ({ x, y, sw: 1, up });

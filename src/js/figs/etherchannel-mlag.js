@@ -1,6 +1,6 @@
 /* One bundle to two switches, and what each failure does */
 {
-  const { mlag, talks, usable } = Lag, { Topology } = Kit, fig = Kit.mount('lag-mlag', { tall: true });
+  const { mlag, talks, usable } = Lag, { Topology } = Kit, fig = Kit.mount('lag-mlag', { read: true, tall: true });
   if (fig) {
     const { $, player } = fig, s = { fail: 'peerlink', look: 'N2' }, KEEP = 'mgmt';
     const topo = new Topology($('stage'), { nodes: { [KEEP]: { x: 0.5, y: 0.08, sw: 1 }, N1: { x: 0.2, y: 0.42, sw: 1, up: 1 }, N2: { x: 0.8, y: 0.42, sw: 1, up: 1 }, A: { x: 0.5, y: 0.83, sw: 1 } }, hosts: [{ id: 'P', at: 'N1', x: 0.05, y: 0.42 }, { id: 'Q', at: 'N2', x: 0.95, y: 0.42 }, { id: 'H', at: 'A', x: 0.2, y: 0.83 }],

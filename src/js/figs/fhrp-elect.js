@@ -1,6 +1,6 @@
 /* HSRP and VRRP states as a ladder */
 {
-  const { RS, IP, VIP, other, dots, elect } = Fhrp, fig = Kit.mount('fhrp-elect');
+  const { RS, IP, VIP, other, dots, elect } = Fhrp, fig = Kit.mount('fhrp-elect', { read: true });
   if (fig) {
     const { $, player } = fig, s = { proto: 'hsrp', fault: 'none' }, ST = 1.5, ladder = new Kit.Ladder($('stage'), RS, fig.choose);
     const KIND = { Active: 'work', Standby: 'done', Backup: 'done' }, IOS = { Active: 'MASTER', Backup: 'BACKUP', Init: 'INIT' };

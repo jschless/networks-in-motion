@@ -1,6 +1,6 @@
 /* Failover on a LAN with two gateways */
 {
-  const { RS, IP, VIP, GROUP, FAULT, HOLD, BOOT, other, dots, run } = Fhrp, { Topology } = Kit, fig = Kit.mount('fhrp-fail');
+  const { RS, IP, VIP, GROUP, FAULT, HOLD, BOOT, other, dots, run } = Fhrp, { Topology } = Kit, fig = Kit.mount('fhrp-fail', { read: true });
   if (fig) {
     const { $, player } = fig, s = { proto: 'hsrp', event: 'power', preempt: 'on', uplink: 'none', pri: { R1: 110, R2: 100 }, look: 'R2', tune: 'R1' };
     const KIND = { Active: 'work', Standby: 'done', Backup: 'done', Listen: 'wait', Speak: 'wait', Off: 'gap' }, PORT = { R1: 'Gi0/1', R2: 'Gi0/2' };
@@ -28,7 +28,7 @@
           const x = { kind: 'slip', key: 'm' + i, ...(e.kind === 'garp' ? { text: 'Gratuitous ARP', short: 'GARP' } : e.kind === 'coup' ? { text: 'Coup ' + e.pri, short: 'Coup' } : H ? { text: 'Hello ' + e.pri, short: 'Hello' } : { text: 'Advert ' + e.pri, short: 'Adv' }) };
           if (u < 0.5) v.moving.push({ ...x, from: e.from, to: 'S1', p: 0.2 + u * 1.1 }); else if (!(other[e.from] === 'R1' && off)) v.moving.push({ ...x, from: 'S1', to: other[e.from], p: 0.25 + (u - 0.5) * 1.1 });
           if (u >= 0.5 && e.kind === 'garp') v.moving.push({ ...x, from: 'S1', to: 'A', p: 0.25 + (u - 0.5) * 1.1 }); });
-        if (q < T) sent.forEach(p => { const way = p.ok ? [...p.path, ...p.reply.slice(1)] : p.path, k = (t - p.t) / hop, i = Math.floor(k), n = way.length - 1;
+        if (q < T) sent.forEach(p => { const way = p.ok ? [...p.path, ...p.reply.slice(1)] : p.path, k = Math.max(0, t - p.t) / hop, i = Math.floor(k), n = way.length - 1;
           if (i < n) v.moving.push({ kind: 'dot', key: 'p' + p.n + '.0', from: way[i], to: way[i + 1], p: k - i }); else if (!p.ok && k < n + 2.5) v.moving.push({ kind: 'dot', lost: true, from: way[n - 1], to: way[n], p: p.why === 'flooded' ? 0.8 : 0.72 }); });
         topo.update(v); fig.say(m.note(t), playing);
 

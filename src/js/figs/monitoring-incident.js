@@ -1,6 +1,6 @@
 /* One incident as syslog, SNMP and NetFlow report it */
 {
-  const Mon = Monitoring, fig = Kit.mount('monitoring-incident');
+  const Mon = Monitoring, fig = Kit.mount('monitoring-incident', { read: true });
   if (fig) {
     const { player } = fig, s = { what: 'flood', poll: 60, bits: 32, lost: 'none', clock: 'right', look: 'R1' };
     const L = [['A', 'R1'], ['C', 'R1'], ['R1', 'R2'], ['R2', 'B'], ['R1', 'M']].map(([a, b]) => ({ id: `${a}-${b}`, a, b }));

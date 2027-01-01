@@ -1,6 +1,6 @@
 /* The native VLAN, and a frame with two tags */
 {
-  const { HOSTS, native, packet } = Vlans, { Topology } = Kit, fig = Kit.mount('vlans-native');
+  const { HOSTS, native, packet } = Vlans, { Topology } = Kit, fig = Kit.mount('vlans-native', { read: true });
   if (fig) {
     const { $, player } = fig, ST = 2.4, s = { s1: 10, s2: 20, tag: 'off', send: 'normal', look: 'S2' };
     const spot = { A: [0.07, 0.24], C: [0.07, 0.78], B: [0.93, 0.24], D: [0.93, 0.78] }, NAME = { request: 'ARP request', reply: 'ARP reply', attack: 'Ping', answer: 'ARP request' };

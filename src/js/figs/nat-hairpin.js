@@ -1,6 +1,6 @@
 /* A host opens an inside server by its public address */
 {
-  const { IP, hairpin, at } = NatModel, fig = Kit.mount('nat-hairpin');
+  const { IP, hairpin, at } = NatModel, fig = Kit.mount('nat-hairpin', { read: true });
   if (fig) {
     const { $, player } = fig, s = { fix: 'dst', look: 'R1' }, ST = 1.8;
     const topo = new Kit.Topology($('stage'), { nodes: { R1: { x: 0.5, y: 0.22, up: 1 }, S1: { x: 0.5, y: 0.68, sw: 1 } }, hosts: [{ id: 'A', x: 0.1, y: 0.68 }, { id: 'W', x: 0.9, y: 0.68 }], links: [['A', 'S1'], ['S1', 'R1'], ['S1', 'W']].map(([a, b]) => ({ id: a + '-' + b, a, b })), onNode: x => { s.look = x; player.show(); }, onPacket: fig.choose });

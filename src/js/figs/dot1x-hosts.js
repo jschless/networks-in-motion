@@ -1,6 +1,6 @@
 /* Several devices behind one port */
 {
-  const { hosts, MODES, SETS, WHO, ASK, VLAN } = Dot1x, fig = Kit.mount('dot1x-hosts');
+  const { hosts, MODES, SETS, WHO, ASK, VLAN } = Dot1x, fig = Kit.mount('dot1x-hosts', { read: true });
   if (fig) {
     const { $, player } = fig, s = { set: 'all', mode: 'domain', open: 'closed', b: 'unknown', viol: 'shut' };
     const SHAPE = { phone: { mid: { PH: [0.3, 0.5] }, ends: { A: [0.07, 0.5] }, links: [['A', 'PH'], ['PH', 'SW1']] }, hub: { mid: { HUB: [0.3, 0.5] }, ends: { A: [0.07, 0.22], B: [0.07, 0.78] }, links: [['A', 'HUB'], ['B', 'HUB'], ['HUB', 'SW1']] },
