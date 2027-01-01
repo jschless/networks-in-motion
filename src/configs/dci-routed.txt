@@ -1,0 +1,79 @@
+title: Two sites joined at layer 3
+intro: This is the border of site A. It has one VRF, PROD, and one eBGP session in it to the border of site B, 10.255.10.2. Site A owns 10.1.0.0/16 and site B owns 10.2.0.0/16. Each further VRF gets its own VLAN tag and its own session.
+== ios
+vrf definition PROD ## The tenant that may cross.
+ rd 65001:100 ## Needed before the VRF can be used in BGP.
+ address-family ipv4
+ip prefix-list SITE-A seq 5 permit 10.1.0.0/16 le 24 ## What this site may announce. No /25 to /32, so a host route can’t leak out.
+ip prefix-list SITE-B seq 5 permit 10.2.0.0/16 le 24 ## What the other site may announce. A default route isn’t on the list.
+interface TenGigabitEthernet1/0/1
+ no switchport ## A routed port. No VLAN and no spanning tree cross it.
+ mtu 9198 ## Room for jumbo frames. Check what the carrier really delivers.
+interface TenGigabitEthernet1/0/1.100
+ encapsulation dot1Q 100 ## The tag for this VRF on the link.
+ vrf forwarding PROD ## Before the address, because it removes one that is there.
+ ip address 10.255.10.1 255.255.255.252 ## The link between the sites.
+ bfd interval 300 min_rx 300 multiplier 3 ## Notices a dead circuit in 900 ms, even when the port stays up.
+router bgp 65001
+ address-family ipv4 vrf PROD
+  redistribute connected ## The subnets of this site. Routes from an EVPN fabric are in the VRF already.
+  neighbor 10.255.10.2 remote-as 65002 ## Another AS for the other site, so loops show in the path.
+  neighbor 10.255.10.2 fall-over bfd ## The session ends when BFD does.
+  neighbor 10.255.10.2 activate ## Turns the neighbor on in this VRF.
+  neighbor 10.255.10.2 prefix-list SITE-A out ## Send only our own.
+  neighbor 10.255.10.2 prefix-list SITE-B in ## Accept only theirs.
+  neighbor 10.255.10.2 maximum-prefix 100 ## Ends the session if the other side suddenly sends more than that.
+verify: show bgp vpnv4 unicast vrf PROD summary ## A number in the last column, about the count of the other site’s subnets.
+verify: show ip route vrf PROD bgp ## Only networks from 10.2.0.0/16.
+verify: show bfd neighbors ## Up, and registered by BGP.
+== junos
+set interfaces xe-0/0/1 vlan-tagging ## One tag for each VRF.
+set interfaces xe-0/0/1 mtu 9192 ## Includes the Ethernet header on Junos, so the IP packet inside is smaller than this number.
+set interfaces xe-0/0/1 unit 100 vlan-id 100 ## The tag for PROD.
+set interfaces xe-0/0/1 unit 100 family inet address 10.255.10.1/30 ## The link between the sites.
+set policy-options policy-statement TO-B term OWN from route-filter 10.1.0.0/16 upto /24 ## What this site may announce.
+set policy-options policy-statement TO-B term OWN then accept ## Send it. Connected subnets need this too, because Junos sends only BGP routes by default.
+set policy-options policy-statement TO-B term REST then reject ## Nothing else leaves.
+set policy-options policy-statement FROM-B term THEIRS from route-filter 10.2.0.0/16 upto /24 ## What the other site may announce.
+set policy-options policy-statement FROM-B term THEIRS then accept ## Take it.
+set policy-options policy-statement FROM-B term REST then reject ## Without this, Junos accepts every BGP route.
+set routing-instances PROD instance-type vrf ## The tenant that may cross.
+set routing-instances PROD interface xe-0/0/1.100 ## Puts the link into it.
+set routing-instances PROD route-distinguisher 65001:100 ## A VRF needs one.
+set routing-instances PROD vrf-target target:65001:50001 ## The target of this VRF inside the site.
+set routing-instances PROD routing-options autonomous-system 65001 ## The AS of site A.
+set routing-instances PROD protocols bgp group DCI type external ## The other site is another AS.
+set routing-instances PROD protocols bgp group DCI import FROM-B ## The filter for what comes in.
+set routing-instances PROD protocols bgp group DCI export TO-B ## The filter for what goes out.
+set routing-instances PROD protocols bgp group DCI peer-as 65002 ## Site B.
+set routing-instances PROD protocols bgp group DCI family inet unicast prefix-limit maximum 100 ## Logs a warning at this number.
+set routing-instances PROD protocols bgp group DCI family inet unicast prefix-limit teardown ## Ends the session as well.
+set routing-instances PROD protocols bgp group DCI bfd-liveness-detection minimum-interval 300 ## With the default multiplier of 3, that is 900 ms.
+set routing-instances PROD protocols bgp group DCI neighbor 10.255.10.2 ## The border of site B.
+verify: show bgp summary instance PROD ## Established, with active routes.
+verify: show route table PROD.inet.0 protocol bgp ## Only networks from 10.2.0.0/16.
+verify: show bfd session ## Up, with BGP as the client.
+== eos
+vrf instance PROD ## The tenant that may cross.
+ip routing vrf PROD ## Off by default in a new VRF.
+ip prefix-list SITE-A seq 5 permit 10.1.0.0/16 le 24 ## What this site may announce.
+ip prefix-list SITE-B seq 5 permit 10.2.0.0/16 le 24 ## What the other site may announce.
+interface Ethernet1
+   no switchport ## A routed port. No VLAN and no spanning tree cross it.
+   mtu 9214 ## Counts the IP packet, as on IOS XE.
+interface Ethernet1.100
+   encapsulation dot1q vlan 100 ## The tag for this VRF.
+   vrf PROD ## Before the address.
+   ip address 10.255.10.1/30 ## The link between the sites.
+   bfd interval 300 min-rx 300 multiplier 3 ## 900 ms to notice a dead circuit.
+router bgp 65001
+   vrf PROD
+      rd 65001:100 ## Needed if the VRF also takes part in EVPN.
+      neighbor 10.255.10.2 remote-as 65002 ## Another AS for the other site.
+      neighbor 10.255.10.2 bfd ## The session ends when BFD does.
+      neighbor 10.255.10.2 prefix-list SITE-A out ## Send only our own.
+      neighbor 10.255.10.2 prefix-list SITE-B in ## Accept only theirs.
+      neighbor 10.255.10.2 maximum-routes 100 ## Ends the session above this number. The default is 12000.
+      redistribute connected ## The subnets of this site.
+verify: show ip bgp summary vrf PROD ## Estab, with a number of prefixes.
+verify: show ip route vrf PROD bgp ## Only networks from 10.2.0.0/16.

@@ -1,0 +1,61 @@
+title: A border gateway for one stretched VLAN
+intro: This is A1 from the second figure. Its site already runs EVPN with a route reflector at 10.11.0.100. Only what the other site needs is explained here. Inside the site, VLAN 10 uses target 65001:10010. Between the sites, all gateways agree on 65000:10010. Gateway A2 is configured the same way, except for its own router ID, route distinguishers and neighbors.
+== ios none: EVPN Multi-Site is a Nexus feature, so it belongs to NX-OS and not to IOS XE. An NX-OS version follows below this block. On IOS XE, join the sites at layer 3, as the next block does.
+== junos
+set interfaces lo0 unit 0 family inet address 10.11.0.11/32 ## A1’s own address, for BGP and for tunnels. Junos gateways don’t need a shared one, because the segment ID below ties them together.
+set routing-options autonomous-system 65001 ## The AS of site A.
+set switch-options vtep-source-interface lo0.0 ## Tunnels on both sides start here.
+set switch-options route-distinguisher 10.11.0.11:10 ## For the routes that stay in the site.
+set switch-options vrf-target target:65001:10010 ## The target inside the site. With more VNIs, give each its own under vni-options.
+set vlans V10 vlan-id 10 ## The stretched VLAN.
+set vlans V10 vxlan vni 10010 ## Its number in this site.
+set protocols evpn encapsulation vxlan ## VXLAN on the site’s side.
+set protocols evpn extended-vni-list all ## Announce every VNI that has a VLAN here.
+set protocols evpn interconnect vrf-target target:65000:10010 ##! The target between the sites. It must differ from the one inside, or the two sides aren’t separate.
+set protocols evpn interconnect route-distinguisher 10.11.0.11:1010 ##! Must differ from the local one. Junos refuses the commit if they are equal.
+set protocols evpn interconnect esi 00:00:65:00:01:00:00:00:00:10 ##! The same on A1 and A2, different in site B. It lets them elect one forwarder for broadcasts.
+set protocols evpn interconnect esi all-active ##! Both gateways carry traffic. Stitching has no single-active mode.
+set protocols evpn interconnect interconnected-vni-list 10010 ##! Only this VNI leaves the site. “all” would stretch everything.
+set protocols bgp group SITE type internal ## The reflector of the site.
+set protocols bgp group SITE local-address 10.11.0.11 ## Loopback to loopback.
+set protocols bgp group SITE family evpn signaling ## EVPN only.
+set protocols bgp group SITE neighbor 10.11.0.100 ## The reflector.
+set protocols bgp group DCI type external ## The other site is another AS.
+set protocols bgp group DCI multihop ttl 3 ## The session runs between loopbacks, so it needs more than one hop.
+set protocols bgp group DCI local-address 10.11.0.11 ## Loopback to loopback.
+set protocols bgp group DCI family evpn signaling ## EVPN to the other site.
+set protocols bgp group DCI peer-as 65002 ## Site B.
+set protocols bgp group DCI neighbor 10.12.0.11 ## B1. Add B2 the same way.
+note: Juniper calls this seamless stitching and bases it on RFC 9014. It uses a segment ID where the figure uses a site ID.
+verify: show evpn database ## Hosts of the other site point to a gateway of that site, never to one of its leaves.
+verify: show route table bgp.evpn.0 ## Each route of the other site should appear twice: as received, and as made again with this gateway’s route distinguisher.
+== eos
+interface Loopback1
+   ip address 10.11.1.100/32 ## The shared tunnel address of A1 and A2. The same line is on both.
+interface Vxlan1
+   vxlan source-interface Loopback1 ## Tunnels on both sides start here.
+   vxlan vlan 10 vni 10010 ## The stretched VLAN. A VLAN that isn’t listed here stays in the site.
+router bgp 65001
+   router-id 10.11.0.11 ## A1’s own address.
+   neighbor 10.11.0.100 remote-as 65001 ## The reflector of the site.
+   neighbor 10.11.0.100 update-source Loopback0 ## Loopback to loopback.
+   neighbor 10.11.0.100 send-community extended ## Without it, the route targets are lost.
+   neighbor 10.12.0.11 remote-as 65002 ## B1, in the other site. Add B2 the same way.
+   neighbor 10.12.0.11 update-source Loopback0 ## Loopback to loopback.
+   neighbor 10.12.0.11 ebgp-multihop 3 ## Needed because the loopbacks aren’t on one link.
+   neighbor 10.12.0.11 send-community extended ## As above, for the other site.
+   neighbor 10.12.0.11 maximum-routes 20000 ## Stops a flood of routes from the other site. Pick a number well above normal.
+   vlan 10
+      rd 10.11.0.11:10 ## For routes into the site.
+      rd evpn domain remote 10.11.0.11:1010 ##! For routes to the other site.
+      route-target both 65001:10010 ## The target inside the site.
+      route-target import export evpn domain remote 65000:10010 ##! The target between the sites. It must match on all gateways of all sites.
+      redistribute learned ## Announce what this gateway learns itself.
+   address-family evpn
+      neighbor 10.11.0.100 activate ## Off by default for EVPN.
+      neighbor 10.12.0.11 activate ## As above.
+      neighbor 10.12.0.11 domain remote ##! Marks this neighbor as the far side. Routes that cross between the two sides are made again, with this gateway as the next hop.
+      neighbor default next-hop-self received-evpn-routes route-type ip-prefix inter-domain ##! The same for type 5 routes, which aren’t passed between the sides without it.
+note: Two EOS gateways with one shared tunnel address need no election. A frame for that address reaches only one of them.
+verify: show bgp evpn route-type mac-ip detail ## Look at the next hop and the route target on both sides of the gateway.
+verify: show vxlan vtep ## Leaves of this site and the gateways of the other. A leaf of the other site here means that the next hop wasn’t changed.
