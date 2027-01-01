@@ -1,0 +1,155 @@
+<!--{"plane": "data", "title": "Load balancing", "short": "Load balancing", "blurb": "How one address fronts many servers, why the way back matters as much as the way in, and how a dead service can look healthy.", "lead": "Users call one address, and many servers answer. Something in between picks a server, and it can only fix what it sees.", "leaves": "The first figure shows one request without the separate TCP acknowledgments and without closing the connection. The balancer always picks S1. Packets are drawn from end to end and decoded as they look on VLAN 20. Its NAT and direct return modes follow Linux IPVS and its proxy modes HAProxy. Other products use different words and may drop or accept a packet for other reasons. In the second figure, all checks start at the same moment, and the balancer doesn’t retry a failed request on another server, though many can. Good requests last 2.5 seconds. In the third figure, routing reacts within a second, R1 stands for the whole network between the sites, and DNS has one resolver. IPv6, UDP services, HTTP/2, HTTP/3 and TLS packets aren’t shown. Device output imitates IOS, Linux and HAProxy and is shortened. It hasn’t been compared with a device.", "scripts": ["bgp-wire", "loadbal", "loadbal-health", "loadbal-sites", "loadbal-packets", "figs/loadbal-path", "figs/loadbal-health", "figs/loadbal-site"]}-->
+<section id="loadbal-return" data-nav="The way back"><h2>The answer has to match the question</h2>
+<p>A load balancer owns a virtual IP address (VIP) and has a pool of real servers behind it. The client calls the VIP, so it accepts answers only from the VIP. Three families of design solve that in different ways, and each breaks in its own way.</p><figure aria-labelledby="loadbal-path-t">
+  <div class="fighead" id="loadbal-path-set"><h3 id="loadbal-path-t">Follow one request <small>Figure [[fig:loadbal-path]]. Pick a design, then break it. Changing the design restores settings that work for it. Click LB, R1 or SW1 to look inside. Pause and open any packet.</small></h3>
+<fieldset><legend>Design</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-path-mode" id="loadbal-path-mode0" value="l7"><span>Layer 7 proxy</span></label>
+<label><input type="radio" name="loadbal-path-mode" id="loadbal-path-mode1" value="l4"><span>Layer 4 proxy</span></label>
+<label><input type="radio" name="loadbal-path-mode" id="loadbal-path-mode2" value="dnat" checked><span>Destination NAT</span></label>
+<label><input type="radio" name="loadbal-path-mode" id="loadbal-path-mode3" value="dsr"><span>Direct return</span></label>
+</div></fieldset><fieldset><legend>Servers’ default gateway</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-path-gw" id="loadbal-path-gw0" value="R1" checked><span>R1</span></label>
+<label><input type="radio" name="loadbal-path-gw" id="loadbal-path-gw1" value="LB"><span>The balancer</span></label>
+</div></fieldset><fieldset><legend>VIP on the servers’ loopback</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-path-vip" id="loadbal-path-vip0" value="none" checked><span>No</span></label>
+<label><input type="radio" name="loadbal-path-vip" id="loadbal-path-vip1" value="quiet"><span>Yes, silent in ARP</span></label>
+<label><input type="radio" name="loadbal-path-vip" id="loadbal-path-vip2" value="loud"><span>Yes, answers ARP</span></label>
+</div></fieldset><fieldset><legend>The client is</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-path-client" id="loadbal-path-client0" value="C" checked><span>C, behind R1</span></label>
+<label><input type="radio" name="loadbal-path-client" id="loadbal-path-client1" value="D"><span>D, in VLAN 20</span></label>
+</div></fieldset></div>
+  <div class="body" id="loadbal-path"></div>
+  <figcaption>The balancer is 10.0.20.5 and holds the VIP 10.0.20.10. S1 is 10.0.20.21. C is 10.0.50.7 and D is 10.0.20.50. The figure opens on destination NAT with the wrong gateway. The hatched bars in the bottom lane are packets that the balancer never saw. ARP is drawn only where the VIP sits on more than one machine.</figcaption>
+</figure>
+<div class="scroll"><table class="types"><thead><tr><th scope="col">Design</th><th scope="col">What changes</th><th scope="col">S1 sees</th><th scope="col">Needs</th><th scope="col">Price</th></tr></thead><tbody><tr><th scope="row">Proxy</th><td>Everything. There are two TCP connections.</td><td>The balancer</td><td>Nothing from the network</td><td>The balancer carries all traffic and has to tell S1 who the client is</td></tr><tr><th scope="row">Destination NAT</th><td>Destination address and port, and back again in the answer</td><td>The client</td><td>Every answer must return through the balancer</td><td>Routing on the server side becomes part of the design</td></tr><tr><th scope="row">Direct return</th><td>Only the destination MAC address</td><td>The client</td><td>The VIP on every server, silent in ARP, and one shared VLAN</td><td>No port change, no TLS, no cookies, and the balancer sees half a conversation</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p><b>The NAT trap.</b> Destination NAT leaves the client’s address in the packet, which is good for the logs. But S1 then answers the client, not the balancer. If its default gateway is another router, or the client sits in the same VLAN, the answer takes a shortcut. The client gets a SYN-ACK from an address that it never called and sends a RST. The usual report is “works from everywhere except the server network”, or “half the requests hang since the routing change”.</p></div><div><p><b>The cure.</b> Make the balancer the servers’ gateway. Or let it translate the source as well, which is called source NAT or SNAT. The answer then comes back by itself, and S1 sees the balancer’s address, as with a proxy. If the balancer is already the gateway, it’s enough to do this for clients in the servers’ own network. SNAT has a limit: one balancer address has at most 64,512 ports above 1023 toward one server address and port, and Linux uses 28,232 of them by default. Busy balancers need a pool of source addresses.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p><b>Direct server return.</b> A request is small and a video is large, so let the servers answer directly. Each server holds the VIP on its loopback. If it also answers ARP for the VIP, the router may send all traffic to that one server. On Linux, <code>arp_ignore=1</code> and <code>arp_announce=2</code> keep it quiet. A health check to S1’s own address can’t see that the VIP is missing. Servers in other subnets need a tunnel instead of a changed MAC address, and the tunnel header takes 20 bytes of MTU or more.</p></div><div><p><b>One arm or two.</b> Inline, or two-arm, means that the balancer has one leg toward the clients and one toward the servers, and everything passes. One-arm means a single leg, as in the figure. It is easy to add and easy to go around. With destination NAT in one arm, the balancer forwards packets out of the interface they came in on, so a Linux balancer may send the servers ICMP redirects that teach them the shortcut. Turn redirects off there.</p></div></div>
+<div class="check"><h3>A web farm uses destination NAT. Since last night, every second request times out. The balancer’s configuration hasn’t changed, and both servers pass their checks. What do you look at?</h3><div>
+<button type="button" data-why="Round robin spreads requests well enough to show that one of the two servers is the problem. It isn’t the cause.">The algorithm</button>
+<button type="button" data-ok data-why="One server now sends its answers around the balancer, and its clients refuse them. The checks come from the balancer’s own address on the same subnet, so they never use the gateway. The lab load-balancer-basics breaks exactly this.">The default gateway of each server</button>
+<button type="button" data-why="A wrong record would break all requests, not half of them.">The DNS record of the VIP</button></div><output></output></div>
+</section>
+<section id="loadbal-layers" data-nav="Choosing"><h2>What it can read decides what it can do</h2>
+<p>A layer 4 balancer chooses by addresses and ports, when the first packet arrives. A layer 7 balancer waits for the request and reads it. So it can send /api to one pool and /images to another, retry a failed request elsewhere, and change headers. For that it has to hold the whole connection, and to see inside TLS it has to hold the key.</p><div class="two" style="margin-top:18px"><dl><dt>Round robin</dt><dd>Each server in turn. Fine when requests cost about the same. Weights help when servers differ.</dd>
+<dt>Least connections</dt><dd>The server with the fewest open connections. Better for long or uneven work. It loves a broken server that fails fast, as the next figure shows.</dd>
+<dt>Hash</dt><dd>Computed from addresses and ports, a cookie or a URL. No table is needed, and several balancers agree without talking. With a plain hash, one server more or less moves most users. Consistent hashing moves only about one server’s share.</dd>
+<dt>Random, best of two</dt><dd>Pick two servers by chance and use the less busy one. It works well when many balancers don’t know about each other’s load.</dd></dl>
+<dl><dt>Persistence, or stickiness</dt><dd>Sends a user back to the same server, because the session lives in that server’s memory. By source address, a whole office behind one NAT address lands on one server, and a phone that changes networks loses its cart. A cookie set by the balancer is exact but needs layer 7.</dd>
+<dt>The better fix</dt><dd>Keep sessions in a shared store. Then any server can serve any request, and failures and upgrades hurt less.</dd>
+<dt>TLS ends at the balancer</dt><dd>One place for certificates, and full layer 7. Behind it, traffic is readable unless you encrypt again toward the servers.</dd>
+<dt>TLS passes through</dt><dd>The servers hold the keys. The balancer sees addresses, ports and usually the server name (SNI) in the first message, and can choose by that. No cookies, no headers.</dd></dl></div>
+<h3 style="margin-top:18px">Telling the server who the client is</h3>
+<div class="two" style="margin-top:18px"><div><p><b>X-Forwarded-For</b> is an HTTP header, so it needs layer 7. Any visitor can send one. If the balancer only appends to it, the first address in the list is whatever the visitor wrote. Let the first balancer that you control replace the header, and let servers accept it only from your balancers. Otherwise anyone can walk past an address filter or fill your log with lies.</p></div><div><p><b>The PROXY protocol</b> puts the addresses in front of the data of any TCP connection, so it also works with TLS that passes through. Both ends must agree. A server that expects it and doesn’t get it refuses the connection, and one that gets it unprepared calls it a bad request. The specification forbids guessing. Choose the layer 4 proxy in figure [[fig:loadbal-path]] and open the PROXY line.</p></div></div>
+<div class="check"><h3>A server behind a proxy blocks an attacker by address. A minute later the whole site is down for everyone. Why?</h3><div>
+<button type="button" data-why="That would let the attacker back in. It wouldn’t stop the other users.">The attacker changed their address</button>
+<button type="button" data-ok data-why="For the server, every connection comes from the balancer’s address. Block by X-Forwarded-For instead, or block on the balancer, which sees the real source.">The server blocked the balancer</button>
+<button type="button" data-why="It fails now, but as a result: the checks come from the same blocked address.">The health check failed first</button></div><output></output></div>
+</section>
+<section id="loadbal-checks" data-nav="Health checks"><h2>A check proves only what it tests</h2>
+<p>The balancer asks each server at regular intervals whether it is well. An open port proves that the operating system runs and that some program holds the port. Users want more than that.</p><figure aria-labelledby="loadbal-health-t">
+  <div class="fighead" id="loadbal-health-set"><h3 id="loadbal-health-t">Break something and watch the pool <small>Figure [[fig:loadbal-health]]. The fault starts at 3 seconds and is repaired at 19. The table compares the truth with what the balancer believes.</small></h3>
+<fieldset><legend>What breaks</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-health-fail" id="loadbal-health-fail0" value="process"><span>Web server on S1 stops</span></label>
+<label><input type="radio" name="loadbal-health-fail" id="loadbal-health-fail1" value="power"><span>S1 loses power</span></label>
+<label><input type="radio" name="loadbal-health-fail" id="loadbal-health-fail2" value="app" checked><span>Application on S1 fails</span></label>
+<label><input type="radio" name="loadbal-health-fail" id="loadbal-health-fail3" value="db"><span>Database stops</span></label>
+</div></fieldset><fieldset><legend>Health check</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-health-check" id="loadbal-health-check0" value="none"><span>None</span></label>
+<label><input type="radio" name="loadbal-health-check" id="loadbal-health-check1" value="tcp" checked><span>TCP connect</span></label>
+<label><input type="radio" name="loadbal-health-check" id="loadbal-health-check2" value="page"><span>GET a static file</span></label>
+<label><input type="radio" name="loadbal-health-check" id="loadbal-health-check3" value="deep"><span>GET /ready, runs the app</span></label>
+</div></fieldset><fieldset><legend>Algorithm</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-health-algo" id="loadbal-health-algo0" value="rr" checked><span>Round robin</span></label>
+<label><input type="radio" name="loadbal-health-algo" id="loadbal-health-algo1" value="lc"><span>Least connections</span></label>
+</div></fieldset></div>
+  <div class="body" id="loadbal-health"></div>
+  <figcaption>A check starts every 2 seconds. Three failures in a row take a server out, and two successes bring it back. These are HAProxy’s defaults. Each bar in the Checks lane is a check that S1 passed. In the Users lane, hatching means failed requests. Slips are checks, and dots are user requests. Every second request needs the database.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p><b>The sum to do.</b> Detection takes up to the interval times the number of failures, plus the timeout if the server is silent. Here that is 5 seconds with a closed port and 7 without power. Shorter intervals find faults sooner. They also throw out good servers during a short hiccup, and every server then pays for the checks of every balancer.</p></div><div><p><b>How deep?</b> Test what this server alone can break: its program, its disk, its own connections. Leave out what all servers share. If the database is down, a deep check empties the whole pool, and even pages that don’t need it are gone. Some balancers have a safety valve: when too few servers are left, they use all of them again. Watch the rate of errors that users get as well, because no check covers everything.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p><b>Fast failure attracts traffic.</b> Play the broken application with least connections. An error page takes no time, so the broken server never has open connections and wins nearly every choice. Healthy servers look busy beside it. Many balancers can also watch real answers, and remove a server after several errors in a row. This is called a passive check.</p></div><div><p><b>Draining.</b> Before maintenance, don’t just switch a server off. Draining stops new sessions and lets the old ones finish. On HAProxy, users whose cookie names that server still go there. Wait until the number of sessions is low, and set a limit, because some never end. Then take the server out. When it returns, a slow start raises its share step by step while its caches fill.</p></div></div>
+<div class="check"><h3>S1 returns error 500 to every user. The balancer shows S1 as healthy, with the check result L4OK. What fixes the cause?</h3><div>
+<button type="button" data-why="The same useless question, asked more often, gets the same answer.">A shorter check interval</button>
+<button type="button" data-ok data-why="L4OK means that only a TCP connection was tested. An HTTP check shows L7OK, or L7STS with the code when the status is wrong.">A check that requests a page from the application and expects code 200</button>
+<button type="button" data-why="It makes it worse. Errors are quick, so S1 always looks idle.">Least connections</button></div><output></output></div>
+</section>
+<section id="loadbal-pair" data-nav="The pair"><h2>The balancer is a single point of failure, too</h2><div class="two" style="margin-top:18px"><div><p>Balancers usually run as a pair. One holds the VIP, and the other watches it, often with VRRP. When the first fails, the second takes the VIP and sends gratuitous ARP. All the rules of gateway redundancy apply, and so does its worst case: if the two can’t hear each other, both claim the VIP. Use two separate links for that conversation.</p><p>The VIP moves in seconds, but connections are another matter. A layer 4 pair can copy its table, so open connections survive. A proxy holds the TCP state itself, and usually the keys of each TLS session. Those connections are cut, and the clients open new ones. Plan for that wave of new TLS handshakes.</p></div><div><dl><dt>It took the VIP, but nothing works</dt><dd>Something still has the old MAC address in its ARP table, or a switch port allows only one MAC address. Compare the ARP entry on the router with the active balancer’s MAC address.</dd><dt>Failover doesn’t happen</dt><dd>The box is alive, but the balancing program is dead. Let the pair track the program, not only the link.</dd><dt>Servers reject the second balancer</dt><dd>Their firewall, or their list of trusted proxies, names only the first one.</dd><dt>Both active at once</dt><dd>With equal-cost routes, routers can spread flows over many balancers that all announce the same VIP. When one leaves, a plain hash sends other flows to different balancers. Those must choose the same server for a flow without asking each other, so they use consistent hashing.</dd></dl></div></div>
+</section>
+<section id="loadbal-sites" data-nav="Two sites"><h2>Between sites, move the name or move the route</h2>
+<p>A balancer inside a site can’t help when the site is gone. Global server load balancing (GSLB) gives each site its own address and lets a DNS server choose which one to hand out. Anycast gives all sites the same address and lets routing choose. Each has to notice that a service died, and nothing makes that automatic.</p><figure aria-labelledby="loadbal-site-t">
+  <div class="fighead" id="loadbal-site-set"><h3 id="loadbal-site-t">Lose a site, or only its service <small>Figure [[fig:loadbal-site]]. Pick how users are steered and whether a health check controls it. Click a router to see its table. The second table compares all four methods for the same fault.</small></h3>
+<fieldset><legend>Steering</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-site-steer" id="loadbal-site-steer0" value="ttl30"><span>DNS, TTL 30 s</span></label>
+<label><input type="radio" name="loadbal-site-steer" id="loadbal-site-steer1" value="ttl300"><span>DNS, TTL 300 s</span></label>
+<label><input type="radio" name="loadbal-site-steer" id="loadbal-site-steer2" value="pin"><span>DNS, app ignores TTL</span></label>
+<label><input type="radio" name="loadbal-site-steer" id="loadbal-site-steer3" value="any" checked><span>Anycast</span></label>
+</div></fieldset><fieldset><legend>What fails</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-site-fail" id="loadbal-site-fail0" value="svc" checked><span>The program on E</span></label>
+<label><input type="radio" name="loadbal-site-fail" id="loadbal-site-fail1" value="site"><span>Power at site E</span></label>
+<label><input type="radio" name="loadbal-site-fail" id="loadbal-site-fail2" value="path"><span>Link R1 to RE</span></label>
+</div></fieldset><fieldset><legend>Tied to a health check</legend><div class="seg-ctl">
+<label><input type="radio" name="loadbal-site-tied" id="loadbal-site-tied0" value="yes"><span>Yes</span></label>
+<label><input type="radio" name="loadbal-site-tied" id="loadbal-site-tied1" value="no" checked><span>No</span></label>
+</div></fieldset></div>
+  <div class="body" id="loadbal-site"></div>
+  <figcaption>E and W are the balancers of two sites. N1 is C’s resolver, and N2 is the name server that does GSLB. The fault comes at 10 seconds. Checks run every 2 seconds, and the third failure comes at 16. The N2 lane shows which site N2 would answer with, and the N1 lane what its cache holds. The timeline shows steps with their times and isn’t to scale. “New connections fail” counts from the fault until C’s connections work again.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><div><p><b>DNS changes only for those who ask.</b> The worst case is the time to detect the fault plus the full TTL. A low TTL costs more queries and a little time for each lookup. Below some point it gains nothing, because some programs and libraries look a name up once and keep the address until they restart. Some resolvers also keep an answer longer than they were told. Expect a tail of traffic at the old site for hours, and keep that in mind before you switch it off.</p></div><div><p><b>The name server sees the resolver.</b> GSLB often picks the nearest site. But the question comes from the resolver, not from the user. Someone who uses a distant resolver is sent to a distant site. An extension called EDNS Client Subnet passes on part of the client’s address, if both servers support it. And when N2 itself is down, no new user finds anything, so it needs at least two name servers in different places.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p><b>A route can outlive its service.</b> BGP proves that a router or a daemon is alive. It says nothing about the web server next to it. So the host has to announce the address only while its own test succeeds: the check removes the address from the loopback, and the route goes with it. Play the program failure with and without the check. The sign in real life is that one region is down, every session is Established and every route is valid.</p></div><div><p><b>And a check can take out everything.</b> If a bad check, or a fault that all sites share, fails everywhere at once, every site withdraws and the service vanishes from the network. Give one site a route that always stays, but is less preferred, such as one with a longer AS path. Damp the check, too: a route that comes and goes breaks connections each time.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p><b>Long connections and anycast.</b> The address is the same everywhere, but TCP state lives in one machine. Any change of path, even a harmless one, can move a packet to a site that has never heard of the connection. Short exchanges over UDP don’t care, and so DNS runs on anycast almost everywhere. TCP works too, as long as paths are stable, and large web networks do it.</p></div><div><p><b>Two equal paths.</b> If a router has equal paths to two sites, it may spread flows over both. One flow stays on one path, as long as every packet hashes alike. But an ICMP “packet too big” message comes from a router in the middle and may hash to the other site. Path MTU discovery then fails for some users. A lower MSS at the sites avoids it.</p></div></div>
+<div class="check"><h3>You move a service to a new site by changing its A record. The TTL is 86400 seconds. What should you have done first?</h3><div>
+<button type="button" data-why="Too late. Resolvers that asked just before hold the old answer, with the old lifetime, for a whole day.">Lowered the TTL on the day of the move</button>
+<button type="button" data-ok data-why="Everyone who still has the old record must let it expire once. After that, all copies are short-lived, and the move takes minutes. Raise the TTL again afterward.">Lowered the TTL at least a day before the move</button>
+<button type="button" data-why="It hands out the new record already. The old copies are in other people’s resolvers.">Restarted the name server</button></div><output></output></div>
+</section>
+<section id="loadbal-config" data-nav="Configure"><h2>Configure it</h2>
+<p>Routers and switches rarely balance load for servers today. That is the work of an appliance, a program such as HAProxy, or a cloud service. The network’s part is to accept the route of an anycast address and to keep everything else out.</p>
+[[config:loadbal-anycast]]
+<h3 style="margin-top:28px">The server’s side of that session</h3>
+<div class="two"><div><pre tabindex="0" aria-label="FRR configuration of the server"># /etc/frr/frr.conf on E
+ip prefix-list VIP seq 10 permit 10.9.9.80/32
+route-map VIP-ONLY permit 10
+ match ip address prefix-list VIP
+router bgp 65101
+ bgp router-id 10.1.0.2
+ neighbor 10.1.0.1 remote-as 65001
+ address-family ipv4 unicast
+  redistribute connected route-map VIP-ONLY
+  neighbor 10.1.0.1 route-map VIP-ONLY out
+ exit-address-family</pre></div><div><pre tabindex="0" aria-label="A health check script">#!/bin/sh
+# Announce the VIP only while the service answers.
+VIP=10.9.9.80/32; bad=0
+while sleep 2; do
+  if curl -fs -m 1 -o /dev/null http://127.0.0.1/ready
+  then bad=0; ip addr replace $VIP dev lo
+  else bad=$((bad + 1))
+    [ $bad -ge 3 ] &amp;&amp; ip addr del $VIP dev lo 2&gt;/dev/null
+  fi
+done</pre></div></div>
+<p>The script removes the address after three failures, and FRR withdraws the route because nothing connected matches anymore. Both are adapted from the lab anycast-dns, where this coupling works with a DNS server. They haven’t been run in this form. Run only one copy of the script, and make sure that something restarts it when it dies. If it stops, the route stays.</p>
+<h3 style="margin-top:28px">HAProxy as a layer 7 balancer</h3>
+<div class="two"><div><pre tabindex="0" aria-label="HAProxy configuration">global
+  stats socket /run/haproxy/admin.sock mode 660 level admin
+defaults
+  mode http
+  timeout connect 5s
+  timeout client 30s
+  timeout server 30s
+  option redispatch
+frontend web
+  bind 10.0.20.10:80
+  bind 10.0.20.10:443 ssl crt /etc/haproxy/web.pem
+  http-request redirect scheme https unless { ssl_fc }
+  http-request set-header X-Forwarded-For %[src]
+  default_backend farm
+backend farm
+  balance leastconn
+  cookie SRV insert indirect nocache
+  option httpchk
+  http-check send meth GET uri /ready ver HTTP/1.1 hdr Host www.example.com
+  http-check expect status 200
+  default-server check inter 2s fall 3 rise 2 slowstart 30s
+  server s1 10.0.20.21:80 cookie s1
+  server s2 10.0.20.22:80 cookie s2</pre></div><div><dl><dt>set-header X-Forwarded-For</dt><dd>Replaces what the client sent. <code>option forwardfor</code> would add a second header and keep the first.</dd><dt>cookie SRV insert</dt><dd>The balancer sets its own cookie and removes it before the server sees it.</dd><dt>option httpchk</dt><dd>Without these three lines, <code>check</code> tests only the TCP connection.</dd><dt>option redispatch</dt><dd>If the chosen server refuses the connection, a retry may go to another one, even for a user with a cookie.</dd><dt>inter, fall, rise</dt><dd>The defaults, written out. <code>slowstart</code> raises a returning server’s share over 30 seconds.</dd></dl><pre tabindex="0" aria-label="Draining a server">echo "set server farm/s1 state drain" |
+  socat stdio /run/haproxy/admin.sock</pre></div></div>
+<p>This file passes the syntax check of HAProxy 2.8. With local addresses in place of these, the header, the cookie, the health check and draining did what the text says. The certificate and the servers were stand-ins on one machine.</p></section>
+<section id="loadbal-labs" data-nav="Labs"><h2>Now do it yourself</h2><ul class="labs"><li>[[nl:load-balancer-basics]]: build a proxy and a NAT balancer, then find out why every second request hangs.</li><li>[[nl:anycast-dns]]: tie a route to a service, and then see what happens when the tie is cut.</li><li>[[nl:global-application-delivery]]: two sites with GSLB, TLS, cookies and draining.</li><li>[[nl:enterprise-dmz]]: the zones where a balancer usually stands.</li></ul></section>

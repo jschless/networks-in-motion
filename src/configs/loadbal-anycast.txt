@@ -1,0 +1,55 @@
+title: A router that takes an anycast address from a server
+intro: This is RE from the third figure, AS 65001, at 10.1.0.1. Server E is AS 65101 at 10.1.0.2 and announces 10.9.9.80/32 while its service works. RW at the other site has the same lines with its own addresses. A server is easier to break into than a router, so RE believes it about one address only.
+== ios
+ip prefix-list ANYCAST-VIP seq 10 permit 10.9.9.80/32 ## The one route that the server may announce.
+ip prefix-list NOTHING seq 10 deny 0.0.0.0/0 le 32 ## Matches every route and refuses it.
+route-map FROM-SERVER permit 10 ## Anything that doesn’t match is dropped by the invisible deny at the end.
+ match ip address prefix-list ANYCAST-VIP ## Accept the VIP.
+router bgp 65001 ## RE’s own AS number.
+ neighbor 10.1.0.2 remote-as 65101 ## Server E.
+ neighbor 10.1.0.2 timers 10 30 ## Keepalive and hold time. With a switch in between, RE sees no link go down, so this is how long a dead server keeps its traffic. The default is 180 seconds.
+ address-family ipv4 ## IPv4 routes.
+  neighbor 10.1.0.2 activate ## On by default for IPv4. Shown for clarity.
+  neighbor 10.1.0.2 route-map FROM-SERVER in ## Filters what the server sends.
+  neighbor 10.1.0.2 prefix-list NOTHING out ## The server has a default route and needs nothing from RE.
+  neighbor 10.1.0.2 maximum-prefix 10 ## A second safety net. Above 10 received routes, the session is closed and stays closed until you clear it.
+  maximum-paths 4 ## Spreads flows over several servers in AS 65101 at this site. Not used while there is only one.
+verify: show ip bgp 10.9.9.80/32 ## The path through 65101 should be best at this site, with the other site’s path behind it.
+verify: show ip bgp summary ## Shows one received prefix from the server. A session that is up with 0 prefixes means that the health check has withdrawn the VIP.
+verify: show ip cef 10.9.9.80 ## The next hop or hops in use.
+== junos
+set routing-options autonomous-system 65001 ## RE’s own AS number.
+set policy-options policy-statement FROM-SERVER term VIP from route-filter 10.9.9.80/32 exact ## The one route that the server may announce.
+set policy-options policy-statement FROM-SERVER term VIP then accept ## Accept the VIP.
+set policy-options policy-statement FROM-SERVER term REST then reject ## Needed. Without it, the default BGP policy accepts everything else.
+set policy-options policy-statement NOTHING then reject ## Send the server no routes.
+set policy-options policy-statement SPREAD then load-balance per-packet ## An old name. Current hardware balances per flow.
+set routing-options forwarding-table export SPREAD ## Junos installs only one of several equal next hops without this.
+set protocols bgp group SERVERS type external ## Server sessions in their own group.
+set protocols bgp group SERVERS import FROM-SERVER ## Filters what the servers send.
+set protocols bgp group SERVERS export NOTHING ## Filters what RE sends.
+set protocols bgp group SERVERS hold-time 30 ## The default is 90 seconds. Keepalives go out every third of it.
+set protocols bgp group SERVERS family inet unicast prefix-limit maximum 10 ## Counts received routes.
+set protocols bgp group SERVERS family inet unicast prefix-limit teardown ## Without this word, the limit only writes a log message.
+set protocols bgp group SERVERS multipath ## Use several servers at this site at the same time.
+set protocols bgp group SERVERS neighbor 10.1.0.2 peer-as 65101 ## Server E.
+verify: show route 10.9.9.80/32 detail ## The active path and its AS path.
+verify: show bgp summary ## Active, received and accepted routes of the server. Expect 1/1/1, or 0 when the VIP is withdrawn.
+verify: show route forwarding-table destination 10.9.9.80/32 ## The next hop or hops in use.
+== eos
+ip prefix-list ANYCAST-VIP seq 10 permit 10.9.9.80/32 ## The one route that the server may announce.
+ip prefix-list NOTHING seq 10 deny 0.0.0.0/0 le 32 ## Matches every route and refuses it.
+route-map FROM-SERVER permit 10 ## Anything that doesn’t match is dropped.
+   match ip address prefix-list ANYCAST-VIP ## Accept the VIP.
+router bgp 65001 ## RE’s own AS number.
+   maximum-paths 4 ## Spreads flows over several servers at this site.
+   neighbor 10.1.0.2 remote-as 65101 ## Server E.
+   neighbor 10.1.0.2 timers 10 30 ## Keepalive and hold time in seconds.
+   neighbor 10.1.0.2 maximum-routes 10 ## Closes the session above 10 routes.
+   address-family ipv4 ## IPv4 routes.
+      neighbor 10.1.0.2 activate ## Harmless where IPv4 is already active.
+      neighbor 10.1.0.2 route-map FROM-SERVER in ## Filters what the server sends.
+      neighbor 10.1.0.2 prefix-list NOTHING out ## Sends nothing.
+verify: show ip bgp 10.9.9.80/32 ## The path through 65101 should be best at this site.
+verify: show ip bgp summary ## One accepted prefix from the server. None means that the VIP is withdrawn.
+verify: show ip route 10.9.9.80/32 ## The next hop or hops in use.
