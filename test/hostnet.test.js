@@ -45,6 +45,6 @@ test('packets', { skip: T.missing }, () => {
   assert.deepEqual(vx.bytes.slice(42, 50), [8, 0, 0, 0, 0, 0x10, 0, 0]); assert.deepEqual(vx.bytes.slice(36, 38), [0x12, 0xb5]);
   const list = [...seen.values()]; T.wellFormed(list);
   /* The list mixes many runs of the same connections, and big packets are kept only in part. */
-  const text = T.judge(list, { allow: ['Connection reset (RST)', 'not captured', 'Duplicate IP address configured'] }), has = T.has(text);
+  const text = T.judge(list, { allow: ['Connection reset (RST)', 'not captured', '(suspected) out-of-order segment', 'Duplicate IP address configured'] }), has = T.has(text);
   for (const r of [/172\.17\.5\.9/, /198\.51\.100\.100\/32/, /MTU of next hop: 1450\b/i, /MTU of next hop: 1500\b/i, /VXLAN Network Identifier[^\n]*: 4096\b/i, /Maximum segment size: 8910\b/i, /Destination Port: 8080\b/i, /GET \/big/, /AS Path[^\n]*65001/i]) has(r);
 });
