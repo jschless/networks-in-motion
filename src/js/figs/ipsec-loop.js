@@ -11,7 +11,7 @@
       const run = (f, kind) => { const out = []; m.ev.forEach((e, i) => { const text = f(e), l = out[out.length - 1]; if (l && l.text === text) l.b += ST; else out.push({ a: i * ST, b: (i + 1) * ST, kind: kind(e), text }); }); return out; };
       const lanes = [{ label: 'Tunnel', segs: run(e => (e.up ? 'up' : 'down'), e => (e.up ? 'done' : 'gap')) }, { label: 'OSPF', segs: run(e => e.ospf, e => (e.ospf === 'Full' ? 'done' : e.downs ? 'gap' : 'wait')) }, { label: 'Its end', segs: run(e => (e.loop ? 'via Tunnel0' : 'via P1'), e => (e.loop ? 'loop' : 'path')) }];
       const draw = (p, playing) => {
-        const i = Math.min(n - 1, Math.floor(p / ST + 1e-6)), e = m.ev[i], prev = m.ev[i - 1] || e, q = p >= T - 1e-6 ? 1 : (p / ST - i), v = { links: {}, nodes: { R1: { badge: 'looks for 198.51.100.2' }, R2: { badge: '198.51.100.2' }, P1: {} }, moving: [] };
+        const i = Math.min(n - 1, Math.floor(p / ST + 1e-6)), e = m.ev[i], prev = m.ev[i - 1] || e, q = p >= T - 1e-6 ? 1 : Math.max(0, p / ST - i), v = { links: {}, nodes: { R1: { badge: 'looks for 198.51.100.2' }, R2: { badge: '198.51.100.2' }, P1: {} }, moving: [] };
         links.forEach(l => (v.links[l.id] = {})); v.links['R1-R2'] = { cost: 'Tunnel0', cut: !e.up, band: e.loop }; v.links['R1-P1'].band = !e.loop; v.links['P1-R2'].band = !e.loop;
         const way = ['A', 'R1', 'P1', 'R2', 'B']; if (e.data === 'ok') { const k = Math.min(3.999, q * 4), j = Math.floor(k); v.moving.push({ kind: 'dot', from: way[j], to: way[j + 1], p: 0.15 + 0.7 * (k - j) }); } else if (q < 0.55) v.moving.push({ kind: 'dot', from: 'A', to: 'R1', p: 0.15 + q }); else v.moving.push({ kind: 'dot', lost: true, from: 'A', to: 'R1', p: 0.62 });
         topo.update(v); fig.say(e.note, playing);

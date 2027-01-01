@@ -18,7 +18,7 @@
         { label: 'R1 uses', segs: segs(x => { const f = M.find(x.was || x.db, 'R1', GOAL); return f ? ['path', `${f.type === 'ia' ? '' : 'default '}${f.hop}`] : ['gap', 'no route']; }) },
         { label: 'Ping', segs: steps.filter(x => x.kind === 'ping' || x.kind === 'reply').map(x => { const ok = x.kind === 'ping' ? x.v.go.ok : x.v.back.ok; return { a: x.t, b: x.t + x.len, kind: ok ? 'done' : 'gap', text: ok ? (x.kind === 'ping' ? 'arrives' : 'reply') : 'lost' }; }) }];
       const draw = (t, playing) => {
-        const x = steps.filter(y => y.t <= t + 1e-6).pop(), q = t - x.t, end = t >= T - 1e-6, db = x.was && q < x.len - 0.5 ? x.was : x.db, c = x.cfg, v = { links: {}, nodes: {}, moving: [] };
+        const x = steps.filter(y => y.t <= t + 1e-6).pop(), q = Math.max(0, t - x.t), end = t >= T - 1e-6, db = x.was && q < x.len - 0.5 ? x.was : x.db, c = x.cfg, v = { links: {}, nodes: {}, moving: [] };
         const w = x.kind === 'reply' ? x.v.back : M.walk(db, c, 'R1', 'R6'), band = new Set(w.path.slice(1).map((r, i) => lid(r, w.path[i])));
         LINKS.forEach(l => (v.links[l.id] = { cost: `L${l.level}, ${l.cost}`, short: `L${l.level} ${l.cost}`, cut: c.cut.includes(l.id), band: x.kind !== 'flood' && band.has(l.id) }));
         RS.forEach(r => { const a = db[M.key(r, 1)]?.att, o = (db[M.key(r, 1)] || db[M.key(r, 2)]).ol; v.nodes[r] = { sel: r === s.look, tone: o || (x.kind === 'flood' && x.keys.some(k => k.startsWith(r))) ? 'told' : 'done', badge: o ? 'overload' : a ? 'attached' : ROLE[r].l.length > 1 ? 'not attached' : `L${ROLE[r].l[0]}` }; });

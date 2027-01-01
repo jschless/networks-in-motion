@@ -13,7 +13,7 @@
       const lanes = [{ label: 'Step', segs: phase }, { label: 'A gets', segs: life('A') }, { label: 'B gets', segs: life('B') }];
       const draw = (t, playing) => {
         let i = m.ev.findIndex(e => t < e.b - 1e-6); if (i < 0) i = n - 1;
-        const e = m.ev[i], prev = i ? m.ev[i - 1].after : blank, u = (t - e.a) / (e.kind === 'data' ? HOP : 1), q = Math.min(1, (t - e.a) / 2.1), here = e.kind === 'data' ? u >= e.data.end : e.kind === 'stuck' || q >= 1, now = here ? e.after : prev;
+        const e = m.ev[i], prev = i ? m.ev[i - 1].after : blank, u = Math.max(0, t - e.a) / (e.kind === 'data' ? HOP : 1), q = Math.min(1, Math.max(0, t - e.a) / 2.1), here = e.kind === 'data' ? u >= e.data.end : e.kind === 'stuck' || q >= 1, now = here ? e.after : prev;
         const v = { links: {}, nodes: {}, moving: [] }, on = new Set(), lastData = m.ev.slice(0, i + 1).filter(x => x.kind === 'data').pop();
         const useful = (h, D) => h.end !== 'rpf' && h.end !== 'refused' && h.end !== 'spare' && (h.to in M.LAST || h.from === 'S' || D.hops.some(x => x.from === h.to && x !== h));
         if (lastData) lastData.data.hops.forEach(h => { if ((lastData !== e || h.a <= u) && useful(h, lastData.data)) (h.path || [h.from, h.to]).forEach((x, k, l) => k && on.add(id(l[k - 1], x))); });

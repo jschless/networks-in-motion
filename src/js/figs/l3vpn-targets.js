@@ -12,7 +12,7 @@
       const m = targets(s.vrfs, s.look), v0 = s.vrfs[s.look], others = PES.filter(p => p !== s.look), R = m.reach[s.look], slot = ST[3] / 3;
       const lanes = [{ label: 'Routes', segs: ['export', 'reflect', 'import'].map((text, i) => ({ a: START[i], b: START[i] + ST[i], kind: 'work', text })) }, { label: 'Pings', segs: others.map((y, i) => ({ a: START[3] + i * slot, b: START[3] + (i + 1) * slot, kind: R[y].how === 'yes' ? 'path' : R[y].how === 'same' ? 'done' : 'gap', text: y })) }];
       const draw = (t, playing) => {
-        let i = 0; START.forEach((a, k) => { if (t >= a - 1e-6) i = k; }); const q = t >= T - 1e-6 ? 1 : (t - START[i]) / ST[i], v = { links: {}, nodes: {}, moving: [] };
+        let i = 0; START.forEach((a, k) => { if (t >= a - 1e-6) i = k; }); const q = t >= T - 1e-6 ? 1 : Math.max(0, t - START[i]) / ST[i], v = { links: {}, nodes: {}, moving: [] };
         for (const l of links) v.links[l.id] = {};
         for (const p of PES) { const c = s.vrfs[p]; v.nodes[p] = { sel: !s.rr && s.look === p, badge: `${c.role || 'cust. ' + c.cust}, ${net(c.site).replace('.0.0', '')}`, tone: i >= 2 && m.table[s.look].some(r => r.pe === p) ? 'done' : '' }; }
         v.nodes.RR = { sel: s.rr, badge: i >= 1 ? `${m.kept.length} of 4 routes` : '', tone: 'told' };

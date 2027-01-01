@@ -13,7 +13,7 @@
       const lanes = [4, 6].map(f => ({ label: 'IPv' + f, segs: [seg(f, false, 0, dies), seg(f, true, dies, T)] })).concat({ label: 'R3', segs: [{ a: 0, b: dies, kind: 'done', text: 'up' }, { a: dies, b: T, kind: 'gap', text: 'off' }] });
       const no4 = !m.n4 && s.fault !== 'cut';
       const draw = (q, playing) => {
-        const i = Math.max(0, start.findLastIndex(x => x <= q + 1e-6)), e = m.ev[i], len = e.dur * ST, u = q >= T - 1e-6 ? 1 : (q - start[i]) / len, v = { links: {}, nodes: {}, moving: [] }, D = e.dead;
+        const i = Math.max(0, start.findLastIndex(x => x <= q + 1e-6)), e = m.ev[i], len = e.dur * ST, u = q >= T - 1e-6 ? 1 : Math.max(0, q - start[i]) / len, v = { links: {}, nodes: {}, moving: [] }, D = e.dead;
         for (const [k, c] of Object.entries(V.LK)) v.links[k] = { cost: String(c), cut: D && k.includes('R3') };
         Object.assign(v.links['R2-R4'], s.fault === 'cut' ? { cut: true } : no4 ? { cost: 'no neighbor', short: 'refused' } : s.fault !== 'none' ? { cost: 'IPv4 only', short: 'v4 only' } : {});
         for (const r of V.RS) v.nodes[r] = { sel: r === s.look }; if (D) v.nodes.R3.badge = 'off';

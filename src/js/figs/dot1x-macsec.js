@@ -16,7 +16,7 @@
       const lane = (label, get) => { const segs = []; steps.forEach((x, i) => { const v = get(x), l = segs[segs.length - 1]; if (!v) return; if (l && l.text === v[1] && Math.abs(l.b - i * ST) < 1e-6) l.b = (i + 1) * ST; else segs.push({ a: i * ST, b: (i + 1) * ST, kind: v[0], text: v[1] }); }); return { label, segs }; };
       const lanes = [lane('MKA', x => [STATE[x.now.mka], SAY[x.now.mka]]), lane('Link', x => PORT[x.now.port]), lane('Ping', x => (x.now.ping === 'not sent' ? null : [{ lost: 'gap', arrived: 'done' }[x.now.ping] || 'wait', x.now.ping]))];
       const draw = (p, playing) => {
-        const i = Math.min(n - 1, Math.floor(p / ST + 1e-6)), x = steps[i], q = p >= T - 1e-6 ? 1 : Math.min(1, (p / ST - i) / 0.6), now = x.now, was = i ? steps[i - 1].now : now, v = { links: {}, nodes: {}, moving: [] };
+        const i = Math.min(n - 1, Math.floor(p / ST + 1e-6)), x = steps[i], q = p >= T - 1e-6 ? 1 : Math.min(1, Math.max(0, p / ST - i) / 0.6), now = x.now, was = i ? steps[i - 1].now : now, v = { links: {}, nodes: {}, moving: [] };
         const sec = now.port === 'encrypted', word = { blocked: ['', ''], clear: ['readable', 'clear'], encrypted: ['encrypted', 'MACsec'] }[now.port];
         links.forEach(([a, b]) => { const l = v.links[`${a}-${b}`] = {}; if (a === 'M' || b === 'M') { l.cost = word[0]; l.short = word[1]; if (now.port === 'blocked') l.block = [a, b].filter(z => z === 'SW1' || (z === 'SW2' && s.fault !== 'nomac')); } });
         if (x.pkt?.data) x.hops.forEach(([a, b, drop]) => { if (!drop) v.links[id(a, b)].band = true; });
