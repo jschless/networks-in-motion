@@ -105,3 +105,23 @@ You are done when all three are clean, you have looked at every picture at both 
 ## Time and rounding
 
 A frame can land a hair before the step it belongs to. Clamp before you divide and floor: `Math.max(0, t - start)`. `tools/look.js` reports packets with nowhere to go as problems.
+
+## Tickets
+`Ticket` (`src/js/ticket.js`) is the logic of a set of tickets and `TicketFigure` (`src/js/ticket-figure.js`) draws it. List `ticket`, `ticket-figure` in `scripts` before your own files. You write the network, the causes and the answers, and nothing else.
+
+    const M = Ticket.make({
+      causes: { trunk: { short: 'Trunk', text: 'VLAN 10 isn’t allowed on the trunk', fix: 'You add VLAN 10 to the trunk' }, … },
+      tickets: ['trunk', …],            every cause once, in the order of the ticket numbers
+      first: 'page',                    the test that shows the user's complaint. It opens every ticket
+      words: { works: 'The page opens', fails: 'The page still doesn’t open' },     no period
+      tests: { ping: { at: 'A', label: 'Ping B', cost: 1, cmd: 'ping -c 1 10.0.30.80', ask: 'You ping B …', send: ['A', 'S1'], of: cause => ({ … }) }, … } })
+
+- `of(cause)` is the answer. `of(undefined)` is the healthy network. It returns `{ cls, res, say, out: [lines], bad, path }`. Two causes with the same `cls` can't be told apart by this test, so everything else must be the same too. `res` is the result in at most 18 characters, for a badge. `bad: true` marks output that shows a fault. `path` lists the devices that the answer proves were reached and answered, from the sender on.
+- `say` states what the result means and what it doesn't prove. It never names the cause unless the output does.
+- `send` is the first hop of a test that sends something. Leave it out for a `show` command.
+- Costs are 1 to 5 minutes: 1 on the user's machine, 2 for logging in to a device, 3 or more for a phone call or a trip.
+- `M.audit()` lists everything unfair: answers that leak more than `cls`, tests that separate nothing, causes that no test separates, a complaint that wouldn't be noticed. Your test expects `[]`.
+- `TicketFigure.mount('X', M, { devices: ['A', 'S1', …], nodes, hosts, links, zones, packets: (step, cause) => [{ key, text, sub, make }] })`. `nodes`, `hosts`, `links` and `zones` are those of `Kit.Topology`. `packets` gets the finished step and the cause, or undefined once it is fixed. Show only what somebody at that place could capture.
+- The figure adds its own controls. In the page, `.fighead` holds only the title.
+
+`src/js/trouble.js` is the older, separate form of the same idea, and a good model of how to write answers.
