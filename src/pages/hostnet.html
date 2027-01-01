@@ -1,0 +1,199 @@
+<!--{"plane": "data", "title": "Networking inside servers", "short": "Inside servers", "blurb": "The switches, routers and NAT that run inside a server, how Kubernetes connects pods and services to your network, and where to capture when it fails.", "lead": "The cable from the switch no longer ends at a host. It ends at another network, with its own switch, router and firewall, and somebody else runs it.", "leaves": "All figures show the opening of one TCP connection without its final acknowledgment. ARP is drawn only where it fails. In the first figure, the bridge’s frames don’t pass the host’s firewall, H1 doesn’t check sources, and Docker’s own rules are more detailed. In the third figure, TOR also switches between the nodes, each BGP session is already up, and kube-proxy’s random choice is fixed to the case that shows more. Chain names are shortened and most rules are left out. In the second figure, TCP options besides the segment size are left out. With timestamps, each segment carries 12 bytes less. The routes between the nodes are already there. IPv6 isn’t shown. Device output imitates Linux and IOS and is shortened. The outcomes of the first two figures, and the addresses in the third, were compared with a Linux kernel, using namespaces and hand-written rules, without Docker or Kubernetes.", "scripts": ["bgp-wire", "evpn", "evpn-packets", "hostnet", "hostnet-svc", "hostnet-pods", "hostnet-packets", "figs/hostnet-path", "figs/hostnet-svc", "figs/hostnet-mtu"]}-->
+<section id="hostnet-inside" data-nav="Inside a server"><h2>A server is a small network</h2>
+<p>A container is a program with its own view of the system. One part of that view is a network namespace: its own interfaces, addresses, routes, ARP table and firewall rules. If you know VRFs, you know the idea. Everything else is made of parts that you have configured before.</p><figure aria-labelledby="hostnet-path-t">
+  <div class="fighead" id="hostnet-path-set"><h3 id="hostnet-path-t">Follow a connection out of a container <small>Figure [[fig:hostnet-path]]. Pick who calls whom and what is wrong. Click br0, H1 or R1 to look inside. Pause and open any packet.</small></h3>
+<fieldset><legend>Who calls</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-path-dir" id="hostnet-path-dir0" value="out" checked><span>C1 calls S</span></label>
+<label><input type="radio" name="hostnet-path-dir" id="hostnet-path-dir1" value="in"><span>S calls C1’s published port</span></label>
+<label><input type="radio" name="hostnet-path-dir" id="hostnet-path-dir2" value="peer"><span>C2 calls C1</span></label>
+</div></fieldset><fieldset><legend>What is wrong</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-path-fault" id="hostnet-path-fault0" value="none"><span>Nothing</span></label>
+<label><input type="radio" name="hostnet-path-fault" id="hostnet-path-fault1" value="forward"><span>Routing is off on H1</span></label>
+<label><input type="radio" name="hostnet-path-fault" id="hostnet-path-fault2" value="policy"><span>H1’s firewall drops</span></label>
+<label><input type="radio" name="hostnet-path-fault" id="hostnet-path-fault3" value="masq" checked><span>No source NAT</span></label>
+<label><input type="radio" name="hostnet-path-fault" id="hostnet-path-fault4" value="bind"><span>C1 listens on 127.0.0.1</span></label>
+<label><input type="radio" name="hostnet-path-fault" id="hostnet-path-fault5" value="overlap"><span>S is 172.17.5.9</span></label>
+</div></fieldset></div>
+  <div class="body" id="hostnet-path"></div>
+  <figcaption>C1 is 172.17.0.2 and C2 is 172.17.0.3, both with a /16 mask. The bridge br0 has 172.17.0.1, which is H1’s own address on it. Outside, H1 is 10.0.20.11, and its port 8080 leads to port 80 of C1. S is 10.0.50.7, except in the last case. Yellow marks the part of the path where the packet is now.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px"><dl><dt>veth pair</dt><dd>A cable with two virtual ends. One end is eth0 in the container, and the other is a port of the bridge. Delete one end and the other is gone.</dd>
+<dt>Linux bridge</dt><dd>A switch. It learns MAC addresses, floods what it doesn’t know, and can filter VLANs. Spanning tree is off unless somebody turns it on. Docker’s is called docker0, and Kubernetes plugins often use cni0.</dd>
+<dt>The host’s IP stack</dt><dd>The router. It forwards only if <code>net.ipv4.ip_forward</code> is 1.</dd></dl>
+<dl><dt>iptables or nftables</dt><dd>Firewall and NAT, with connection tracking. Packets for the host pass the INPUT chain. Packets that the host routes pass FORWARD.</dd>
+<dt>macvlan and ipvlan</dt><dd>No bridge and no NAT: the container sits directly in your VLAN with its own address. With macvlan, each container has its own MAC address too, and port security may object. The host and its own macvlan containers can’t reach each other directly.</dd>
+<dt>Host network</dt><dd>No namespace at all. The program shares the host’s interfaces and ports.</dd></dl></div>
+<div class="two" style="margin-top:18px"><div><p><b>The overlap trap.</b> Docker uses 172.17.0.0/16 by default and takes more ranges nearby for further networks. If your company uses the same range for an office, every Docker host is cut off from that office, and only from that one. Nothing in the routers looks wrong, because the packets never leave the server. Reserve a range for containers in your address plan, and give it to the people who run the servers.</p></div><div><p><b>The firewall trap.</b> A published port is translated first and filtered afterward, in FORWARD. An administrator who closes port 8080 in INPUT, or with a tool that only writes there, hasn’t closed anything. With iptables, Docker keeps a chain called DOCKER-USER for such rules. It is also why an access list on the switch port is still worth having.</p></div></div>
+<div class="check"><h3>Containers on one server reach the whole internet but not the branch office 172.17.8.0/24. Other servers reach it. What do you check first?</h3><div>
+<button type="button" data-why="Other servers use the same routers and get through.">The route to the branch on the core</button>
+<button type="button" data-ok data-why="If the bridge has 172.17.0.0/16, the server has a connected route for the branch’s addresses and looks for them on its own bridge. Run ip route get 172.17.8.1 on the server.">The address range of the bridge on that server</button>
+<button type="button" data-why="Without source NAT, the internet wouldn’t work either.">The source NAT rule</button></div><output></output></div>
+</section>
+<section id="hostnet-uplink" data-nav="The uplink"><h2>Two cables, and both ends have to agree</h2>
+<p>A server with two cables can use them in ways that need nothing from the switch, and in ways that need an exact match. Most trouble between server and network teams starts here, because each side sees only its own half.</p>
+<div class="scroll"><table class="types"><thead><tr><th scope="col">On the server</th><th scope="col">On the switch</th><th scope="col">If they don’t match</th></tr></thead><tbody>
+<tr><th scope="row">Linux bond, active-backup</th><td>Two ordinary ports with the same VLANs, on one switch or two</td><td>With a static bundle on the switch, half of the traffic goes to a port that the server ignores</td></tr>
+<tr><th scope="row">Linux bond, 802.3ad</th><td>A bundle with LACP, one per server</td><td>Without LACP on the switch, one port carries the traffic at best</td></tr>
+<tr><th scope="row">Linux bond, balance-xor or balance-rr</th><td>A static bundle</td><td>On ordinary ports, the server’s MAC address jumps from port to port</td></tr>
+<tr><th scope="row">ESXi, originating virtual port (the default)</th><td>Two ordinary trunks</td><td>With a bundle on the switch, some virtual machines lose their answers</td></tr>
+<tr><th scope="row">ESXi, IP hash</th><td>A static bundle. LACP needs a distributed switch</td><td>On ordinary ports, MAC addresses jump, and the switch may report a loop</td></tr>
+<tr><th scope="row">Open vSwitch, balance-slb</th><td>Ordinary ports. It spreads by MAC address and VLAN</td><td>It is made for a switch that knows nothing about the bond. Use balance-tcp with a bundle</td></tr>
+<tr><th scope="row">Open vSwitch, balance-tcp</th><td>A bundle with LACP</td><td>Without LACP, it falls back to one cable or stops, depending on a setting</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p><b>Each side hashes for itself.</b> The switch’s setting spreads what goes to the server, and the server’s setting spreads what comes from it. Linux uses MAC addresses by default, so everything that leaves through one router takes one cable. Setting <code>xmit_hash_policy</code> to <code>layer3+4</code> helps when there are many connections.</p></div><div><p><b>Tell the bond to watch the link.</b> A bond in Linux needs link monitoring, usually <code>miimon 100</code>, which looks every 100 milliseconds. Without it, the bond can go on using a dead cable. Link monitoring doesn’t see a fault behind the first switch. LACP sees more, because it needs an answer from the other end.</p></div></div>
+<h3 style="margin-top:18px">What is behind the port</h3>
+<div class="two" style="margin-top:12px"><dl><dt>Virtual switch and port groups</dt><dd>A hypervisor’s switch connects virtual machines. A port group gives a set of them the same VLAN and the same rules. The VLAN must be allowed in three places: on the port group, on the trunk, and through the rest of the network. A missing one on the trunk shows up when a machine moves to another host and goes silent there.</dd>
+<dt>No spanning tree</dt><dd>VMware’s switches don’t take part in spanning tree and don’t pass frames from one uplink to another, so they make no loop by themselves. Use PortFast for trunks and BPDU guard. But a guest that bridges its own two interfaces can send BPDUs and make a loop. Then BPDU guard shuts the port for every machine on that host. A filter for guests’ BPDUs on the host limits the damage to that guest.</dd></dl>
+<dl><dt>Open vSwitch</dt><dd>A virtual switch with flow tables that a controller can program. OpenStack and some Kubernetes plugins use it, often with VXLAN or Geneve tunnels between hosts. <code>ovs-vsctl show</code> lists its ports, and <code>ovs-appctl fdb/show</code> its MAC table.</dd>
+<dt>SR-IOV</dt><dd>One network card appears as many. A virtual function goes straight into a virtual machine or container, and its packets skip the host’s kernel. It is fast, and it takes away the host’s tools: no bridge, no host firewall, and nothing in a capture on the host. VLAN and the check against forged MAC addresses are set on the card. Traffic between two functions of one port can stay inside the card, so your switch doesn’t see it either.</dd></dl></div>
+<div class="check"><h3>A switch logs that one MAC address moves between ports 11 and 12 many times a second. Both ports lead to the same ESXi host. What is the likely cause?</h3><div>
+<button type="button" data-why="A moved machine changes ports once, not many times a second.">A virtual machine is being moved</button>
+<button type="button" data-ok data-why="IP hash sends one machine’s packets over both cables. The switch must treat the two ports as one, or the host must use its default method, which keeps each machine on one cable.">The host uses IP hash, and the switch has no bundle</button>
+<button type="button" data-why="VMware’s switches don’t run spanning tree and don’t forward between their uplinks.">Spanning tree has failed on the virtual switch</button></div><output></output></div>
+</section>
+<section id="hostnet-pods" data-nav="Pod networks"><h2>Kubernetes wants every pod to reach every pod</h2>
+<p>Kubernetes runs containers on a group of servers, called nodes. Its smallest unit is a pod: one or more containers that share a network namespace and an address. The rule is simple: each pod has its own address, and all pods reach each other without NAT. How that happens is left to a network plugin. Typically, each node gets a block of addresses, such as 10.244.1.0/24, and the plugin has to make the other nodes find it.</p><figure aria-labelledby="hostnet-mtu-t">
+  <div class="fighead" id="hostnet-mtu-set"><h3 id="hostnet-mtu-t">From pod to pod, with sizes <small>Figure [[fig:hostnet-mtu]]. Pick how the nodes connect their pods, then look for a size that doesn’t fit. Click N1, N2 or SW1. Open the packets to see the tunnel header.</small></h3>
+<fieldset><legend>Pod network</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-mtu-net" id="hostnet-mtu-net0" value="overlay" checked><span>Overlay, VXLAN</span></label>
+<label><input type="radio" name="hostnet-mtu-net" id="hostnet-mtu-net1" value="routed"><span>Routed</span></label>
+</div></fieldset><fieldset><legend>MTU of the pods</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-mtu-mtu" id="hostnet-mtu-mtu0" value="1450"><span>1450</span></label>
+<label><input type="radio" name="hostnet-mtu-mtu" id="hostnet-mtu-mtu1" value="1500" checked><span>1500</span></label>
+<label><input type="radio" name="hostnet-mtu-mtu" id="hostnet-mtu-mtu2" value="8950"><span>8950</span></label>
+</div></fieldset><fieldset><legend>Between the nodes</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-mtu-path" id="hostnet-mtu-path0" value="all1500"><span>1500 everywhere</span></label>
+<label><input type="radio" name="hostnet-mtu-path" id="hostnet-mtu-path1" value="all9000"><span>9000 everywhere</span></label>
+<label><input type="radio" name="hostnet-mtu-path" id="hostnet-mtu-path2" value="mixed" checked><span>Nodes 9000, switch 1500</span></label>
+<label><input type="radio" name="hostnet-mtu-path" id="hostnet-mtu-path3" value="acl"><span>1500, and UDP 4789 blocked</span></label>
+</div></fieldset></div>
+  <div class="body" id="hostnet-mtu"></div>
+  <figcaption>P1 is 10.244.1.5 on node N1, and P3 is 10.244.2.7 on node N2. The nodes are 10.1.0.11 and 10.1.0.12 in one VLAN. MTU means the size of an IP packet, without the Ethernet header. Packets are decoded as they look on SW1, or on P3’s interface if N2 doesn’t send them on. Nodes route, so they can answer with ICMP. SW1 only switches.</figcaption>
+</figure>
+<div class="scroll"><table class="types"><thead><tr><th scope="col"></th><th scope="col">Overlay</th><th scope="col">Routed</th></tr></thead><tbody>
+<tr><th scope="row">The network sees</th><td>Node addresses and one UDP port</td><td>Pod addresses</td></tr>
+<tr><th scope="row">The network must</th><td>Carry 50 bytes more, and permit the port</td><td>Know the pod routes, unless all nodes share a VLAN</td></tr>
+<tr><th scope="row">Access lists and flow records</th><td>Can’t tell one application from another</td><td>See each pod, but pod addresses change all the time</td></tr>
+<tr><th scope="row">Examples</th><td>Flannel, Calico and Cilium with VXLAN</td><td>Calico or Cilium with BGP, flannel’s host-gw</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p><b>The nodes speak BGP.</b> In a routed design, each node announces its block of pod addresses. Calico starts with iBGP sessions between all nodes, in AS 64512. That suits up to about 100 nodes, as a rule of thumb. It works without the switches’ help only while all nodes share a VLAN. Beyond that, the nodes peer with their rack switches, which then carry the pod routes like any others. Plan for the number of routes, and filter what you accept.</p></div><div><p><b>Small works, large hangs.</b> Play the opening setting of the figure. The nodes believe in 9000 bytes, one switch port doesn’t, and a switch has no way to say so. Every health check passes, because health checks are small. Test with a full-size ping that must not be fragmented, from pod to pod: <code>ping -M do -s 1472</code> fills 1,500 bytes. A test between the nodes needs 50 bytes more to prove that the overlay fits.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p><b>Two VXLAN ports.</b> The assigned port is 4789. Flannel on Linux uses 8472, the kernel’s older default, and so does Cilium. Ask which plugin runs before you write the access list. If the port is blocked, pods on the same node still talk, and the nodes ping each other.</p></div><div><p><b>Overlay on overlay.</b> If your fabric runs VXLAN too, the packet gets two sets of headers, and that is fine. Count both: 50 bytes for the cluster, which the cluster must subtract, and 50 for the fabric, which you must add.</p></div></div>
+<div class="check"><h3>After a new switch went in, an application between two nodes opens connections and then hangs. Pings between pods work. Pods use an MTU of 1500 over VXLAN, and the nodes have jumbo frames. What is wrong?</h3><div>
+<button type="button" data-why="Then not even the connection would open.">An access list blocks UDP 4789 on the new switch</button>
+<button type="button" data-ok data-why="A full packet is 1,550 bytes with the tunnel header. The switch drops it without a message, and a default ping is far too small to notice.">The new switch’s ports have an MTU of 1500</button>
+<button type="button" data-why="The nodes’ tunnel takes 8,950 bytes, so the pods’ packets fit there.">The pods’ MTU is too large for the nodes</button></div><output></output></div>
+</section>
+<section id="hostnet-service" data-nav="Services"><h2>A service is an address that no machine has</h2>
+<p>Pods come and go, and each new one has a new address. A service puts one stable address in front of them. Nothing listens on that address. On every node, a program called kube-proxy watches the list of healthy pods and writes NAT rules: whatever goes to the service’s address is sent to one of the pods. So every node is a small load balancer.</p>
+<div class="two" style="margin-top:12px"><dl><dt>ClusterIP</dt><dd>An address for use inside the cluster only. It isn’t routed outside, and you may not get a ping from it.</dd>
+<dt>NodePort</dt><dd>The same port on every node, by default from 30000 to 32767. Somebody outside has to choose a node, and notice when it dies.</dd></dl>
+<dl><dt>LoadBalancer</dt><dd>An address for the outside. In a cloud, the provider brings it. In your own data center, a program such as MetalLB hands out addresses from a pool and makes the network find them.</dd>
+<dt>Ingress and Gateway</dt><dd>A layer 7 proxy that runs in pods, behind a LoadBalancer or NodePort service.</dd></dl></div>
+<figure aria-labelledby="hostnet-svc-t">
+  <div class="fighead" id="hostnet-svc-set"><h3 id="hostnet-svc-t">From the rack switch to a pod <small>Figure [[fig:hostnet-svc]]. Change the traffic policy and make P3 fail. Click TOR to see its route, or a node to see its rules.</small></h3>
+<fieldset><legend>External traffic policy</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-svc-policy" id="hostnet-svc-policy0" value="Cluster" checked><span>Cluster</span></label>
+<label><input type="radio" name="hostnet-svc-policy" id="hostnet-svc-policy1" value="Local"><span>Local</span></label>
+</div></fieldset><fieldset><legend>P3, the only pod on N2, is ready</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-svc-ready" id="hostnet-svc-ready0" value="yes" checked><span>Yes</span></label>
+<label><input type="radio" name="hostnet-svc-ready" id="hostnet-svc-ready1" value="no"><span>No</span></label>
+</div></fieldset><fieldset><legend>TOR’s routes come from</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-svc-route" id="hostnet-svc-route0" value="bgp" checked><span>BGP, with MetalLB</span></label>
+<label><input type="radio" name="hostnet-svc-route" id="hostnet-svc-route1" value="static"><span>Static routes</span></label>
+</div></fieldset><fieldset><legend>TOR’s hash picks</legend><div class="seg-ctl">
+<label><input type="radio" name="hostnet-svc-node" id="hostnet-svc-node0" value="N1"><span>N1</span></label>
+<label><input type="radio" name="hostnet-svc-node" id="hostnet-svc-node1" value="N2" checked><span>N2</span></label>
+</div></fieldset></div>
+  <div class="body" id="hostnet-svc"></div>
+  <figcaption>The service is 198.51.100.100. C is 172.16.9.10, TOR is 10.1.0.1 in AS 65000, and the nodes N1 and N2 are 10.1.0.11 and 10.1.0.12 in AS 65001. Yellow marks the routes in use and then the packet’s path. The pods use a routed network without an overlay. With an overlay, N2 would put its tunnel address in as the source. The shares are averages over many connections.</figcaption>
+</figure>
+<div class="scroll"><table class="types"><thead><tr><th scope="col"></th><th scope="col">Cluster (the default)</th><th scope="col">Local</th></tr></thead><tbody>
+<tr><th scope="row">A node may use</th><td>Any ready pod</td><td>Only its own pods</td></tr>
+<tr><th scope="row">The pod sees</th><td>A node’s address</td><td>The client’s address</td></tr>
+<tr><th scope="row">Load</th><td>Even among pods, with extra trips between nodes</td><td>Even among nodes, so uneven among pods</td></tr>
+<tr><th scope="row">A node without a pod</th><td>Passes the connection on</td><td>Drops it, so nobody may send it any</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p><b>A lost path that isn’t a fault.</b> With Local, the next hops on your switch follow the pods. Someone scales a service down, and a path disappears while every BGP session stays up. That is correct. Before you look for a network fault, compare the next hops with the nodes that have a ready pod: <code>kubectl get endpointslices -o wide</code>.</p></div><div><p><b>BGP or layer 2.</b> MetalLB can also work without BGP. Then one node answers ARP for the address and takes all traffic for that service, and another node takes over when it dies. It is simple and needs the address to be in the nodes’ subnet. With BGP, many nodes share the load. When one joins or leaves, a plain ECMP hash moves many open connections to other nodes, and those break. Resilient hashing on the switch limits that.</p></div></div>
+<div class="two" style="margin-top:18px"><div><p><b>Works across nodes, fails on the same node.</b> A pod calls a service, and the chosen pod is on the same bridge. Its answer would go straight back across the bridge and never pass the NAT that has to be undone. The caller gets an answer from a stranger and refuses it. Linux prevents that by sending bridged packets through iptables, if <code>net.bridge.bridge-nf-call-iptables</code> is 1. This applies to plugins that use a bridge.</p></div><div><p><b>How the rules are written.</b> kube-proxy uses iptables by default on Linux, and nftables in newer setups. Its IPVS mode has been deprecated since Kubernetes 1.35. Some plugins, such as Cilium, can replace kube-proxy with programs in the kernel (eBPF). Then the iptables rules that you look for aren’t there.</p></div></div>
+<div class="check"><h3>A service uses the policy Local and has three pods, two on N1 and one on N2. The team complains that the pod on N2 is overloaded. Why?</h3><div>
+<button type="button" data-ok data-why="The switch gives each next hop half. N1 divides its half between two pods, and N2 has only one. Spread the pods evenly over the nodes, or accept Cluster and its source NAT.">The switch balances over nodes, not over pods</button>
+<button type="button" data-why="With Local, a node never uses another node’s pods.">N1 sends its connections on to N2</button>
+<button type="button" data-why="Both are equal paths with the same metric. If one weren’t used, the picture would be all or nothing.">TOR prefers the BGP path through N2</button></div><output></output></div>
+</section>
+<section id="hostnet-capture" data-nav="Policy and capture"><h2>Who may talk, and where you can watch</h2>
+<div class="two"><div><p><b>Network policy</b> is the cluster’s own access list. Without one, every pod may talk to every pod. As soon as a policy selects a pod for incoming traffic, everything that no policy allows is refused, and the same goes for outgoing traffic. Policies only add permissions, and their order doesn’t matter. They choose pods by label, not by address. Answers on an allowed connection are always allowed.</p></div><div><p><b>Two ways it surprises you.</b> The network plugin enforces policies, and some plugins don’t. Flannel alone ignores them without a word. And a policy for outgoing traffic that forgets DNS breaks every name lookup, so the application reports “host not found” for a name that is fine. Allow UDP and TCP port 53 to the cluster’s DNS pods. A rule for outside addresses also fails if Cluster has replaced the source with a node’s address.</p></div></div>
+<h3 style="margin-top:18px">The same packet at five places</h3>
+<div class="scroll"><table class="types"><thead><tr><th scope="col">Capture at</th><th scope="col">How</th><th scope="col">What you see</th></tr></thead><tbody>
+<tr><th scope="row">The pod’s eth0</th><td><code>nsenter -t PID -n tcpdump -ni eth0</code> on the node</td><td>Pod addresses. What the application really gets</td></tr>
+<tr><th scope="row">The host’s end of the cable</th><td><code>tcpdump -ni vethXXXX</code></td><td>The same packets, for one pod</td></tr>
+<tr><th scope="row">The bridge, cni0 or docker0</th><td><code>tcpdump -ni cni0</code></td><td>All pods of this node, before or after NAT</td></tr>
+<tr><th scope="row">The tunnel interface</th><td><code>tcpdump -ni flannel.1</code></td><td>Pod packets between nodes, without the outer header</td></tr>
+<tr><th scope="row">The node’s uplink or your switch port</th><td><code>tcpdump -ni eth0</code>, or a mirror port</td><td>The outer header. Filter for UDP 4789 or 8472. Wireshark may need to be told that 8472 is VXLAN</td></tr></tbody></table></div>
+<div class="two" style="margin-top:18px"><div><p><b>Find the right cable.</b> In the pod, <code>ip link</code> shows a name like <code>eth0@if3</code>. The 3 is the number of the other end on the host, so look for interface 3 in the host’s <code>ip link</code>. <code>conntrack -L</code> on the node shows both versions of each translated connection, which ties the captures together.</p></div><div><p><b>Cut the problem in half.</b> First ask whether it fails between two pods on one node, between nodes, or only from outside. On one node, your network isn’t involved. Between nodes, suspect MTU, the tunnel’s port or a pod route. Only from outside, suspect the service, its policy and the route to its address.</p></div></div>
+<div class="check"><h3>You mirror a node’s switch port and filter for a pod’s address. Nothing shows up, although the pod is busy talking to other nodes. Why?</h3><div>
+<button type="button" data-why="It has to, if the other pods are on other nodes.">The traffic doesn’t cross the switch port</button>
+<button type="button" data-ok data-why="A filter such as host 10.244.1.5 compares the outer IP header. Filter for the tunnel’s UDP port, and let Wireshark open what is inside.">The cluster uses an overlay, and the pod’s address is in the inner header</button>
+<button type="button" data-why="A policy drops packets before they leave. Here, they do leave.">A network policy hides it</button></div><output></output></div>
+</section>
+<section id="hostnet-config" data-nav="Configure"><h2>Configure it</h2>
+<p>Your part is the port that the server plugs into and the BGP session that its nodes open.</p>
+[[config:hostnet-port]]
+[[config:hostnet-nodes]]
+<h3 style="margin-top:28px">The cluster’s side of the BGP session</h3>
+<div class="two"><div><pre tabindex="0" aria-label="MetalLB configuration">apiVersion: metallb.io/v1beta2
+kind: BGPPeer
+metadata: {name: tor, namespace: metallb-system}
+spec:
+  myASN: 65001
+  peerASN: 65000
+  peerAddress: 10.1.0.1
+---
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata: {name: svc-pool, namespace: metallb-system}
+spec:
+  addresses: [198.51.100.100/32]
+---
+apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata: {name: svc-adv, namespace: metallb-system}
+spec:
+  ipAddressPools: [svc-pool]</pre></div><div><pre tabindex="0" aria-label="Kubernetes service">apiVersion: v1
+kind: Service
+metadata:
+  name: web-lb
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster   # or Local
+  selector:
+    app: web
+  ports:
+  - port: 80
+    targetPort: 80</pre><p>One peer object makes a session from every node, because a speaker runs on each. These objects come from the lab k8s-fabric, whose record says that they worked with MetalLB 0.14.8 and an Arista switch. Only their layout has changed here.</p></div></div>
+<h3 style="margin-top:28px">Two containers by hand</h3>
+<div class="two"><div><pre tabindex="0" aria-label="Linux commands that build figure 1"># as root, on a Linux machine you can spare
+ip netns add c1; ip netns add c2
+ip link add br0 type bridge
+ip addr add 172.17.0.1/16 dev br0
+ip link set br0 up
+for n in 1 2; do
+  ip link add veth$n type veth peer name eth0 netns c$n
+  ip link set veth$n master br0 up
+  ip -n c$n addr add 172.17.0.$((n+1))/16 dev eth0
+  ip -n c$n link set eth0 up
+  ip -n c$n route add default via 172.17.0.1
+done
+ip netns exec c1 ping -c 2 172.17.0.3
+# way out, and port 8080 in
+sysctl -w net.ipv4.ip_forward=1
+iptables -t nat -A POSTROUTING \
+  -s 172.17.0.0/16 ! -o br0 -j MASQUERADE
+iptables -t nat -A PREROUTING ! -i br0 -p tcp \
+  --dport 8080 -j DNAT --to-destination 172.17.0.2:80</pre></div><div><p>This builds the inside of H1 in the first figure. All of these lines were run on a Linux 6.18 kernel. Don’t use a machine that runs Docker, because it uses the same addresses. Delete the namespaces and br0 to clean up.</p><pre tabindex="0" aria-label="A bond with LACP and VLANs on Linux"># a bond for the switch port above
+ip link add bond0 type bond mode 802.3ad \
+  miimon 100 lacp_rate fast \
+  xmit_hash_policy layer3+4
+ip link set eno1 down; ip link set eno1 master bond0
+ip link set eno2 down; ip link set eno2 master bond0
+ip link set bond0 up
+ip link add link bond0 name bond0.20 type vlan id 20
+ip link set bond0.20 up
+cat /proc/net/bonding/bond0</pre><p>The bond wasn’t run here. In the last command’s output, both members must show the same aggregator ID. If they differ, the switch sees two bundles, or one that isn’t finished.</p></div></div></section>
+<section id="hostnet-labs" data-nav="Labs"><h2>Now do it yourself</h2><ul class="labs"><li>[[nl:k8s-fabric]]: two Kubernetes nodes, MetalLB and a rack switch with BGP. Find out why one of two next hops disappears while the page still loads.</li><li>[[nl:anycast-dns]]: servers that announce their own address, without Kubernetes.</li><li>[[nl:lacp-etherchannel]]: the switch’s half of a bond.</li><li>[[nl:mtu-pmtud-troubleshooting]]: connections that open and then hang.</li></ul></section>

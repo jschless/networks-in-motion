@@ -1,0 +1,57 @@
+title: A rack switch that lets cluster nodes join by themselves
+intro: This is TOR from the last figure, AS 65000, at 10.1.0.1. Nodes come and go, so TOR doesn’t list them. It accepts BGP sessions from AS 65001 within a small block of addresses that is reserved for nodes, and it believes them about service addresses only.
+== ios
+ip prefix-list SERVICES seq 10 permit 198.51.100.0/24 ge 32 ## Single addresses from the service pool. The whole pool or a default route doesn’t match.
+ip prefix-list NOTHING seq 10 deny 0.0.0.0/0 le 32 ## Matches every route and refuses it.
+route-map FROM-NODES permit 10 ## Anything that doesn’t match is dropped.
+ match ip address prefix-list SERVICES ## Accept the service addresses.
+router bgp 65000 ## TOR’s own AS number.
+ neighbor NODES peer-group ## One set of settings for all nodes.
+ neighbor NODES remote-as 65001 ## A host with another AS number is refused.
+ neighbor NODES timers 10 30 ## Finds a silent node within 30 seconds. BFD is faster, if the nodes run it.
+ bgp listen range 10.1.0.0/28 peer-group NODES ## Accepts sessions from this block. TOR never opens one itself.
+ bgp listen limit 15 ## The most dynamic neighbors in total. The default is 100.
+ address-family ipv4 ## IPv4 routes.
+  neighbor NODES activate ## On by default for IPv4. Shown for clarity.
+  neighbor NODES route-map FROM-NODES in ## Filters what the nodes send.
+  neighbor NODES prefix-list NOTHING out ## The nodes have a default route and need nothing else.
+  maximum-paths 15 ## Installs up to 15 nodes as equal next hops. The default is 1, and then one node takes all traffic.
+verify: show ip bgp summary ## Dynamic neighbors have an asterisk. Compare their number with the number of nodes.
+verify: show ip bgp 198.51.100.100/32 ## One path for each node that announces the service.
+verify: show ip route 198.51.100.100 ## The next hops really in use. This list matters, not the BGP table.
+== junos
+set routing-options autonomous-system 65000 ## TOR’s own AS number.
+set policy-options policy-statement FROM-NODES term SERVICES from route-filter 198.51.100.0/24 prefix-length-range /32-/32 ## Single addresses from the service pool.
+set policy-options policy-statement FROM-NODES term SERVICES then accept ## Accept them.
+set policy-options policy-statement FROM-NODES term REST then reject ## Needed, because the default accepts every BGP route.
+set policy-options policy-statement NOTHING then reject ## Send the nodes no routes.
+set policy-options policy-statement SPREAD then load-balance per-packet ## An old name. Current hardware balances per flow.
+set routing-options forwarding-table export SPREAD ## Without this, only one next hop is installed.
+set protocols bgp group NODES type external ## The nodes are in another AS.
+set protocols bgp group NODES peer-as 65001 ## A host with another AS number is refused.
+set protocols bgp group NODES allow 10.1.0.0/28 ## Accepts sessions from this block without listing neighbors.
+set protocols bgp group NODES hold-time 30 ## The default is 90 seconds.
+set protocols bgp group NODES import FROM-NODES ## Filters what the nodes send.
+set protocols bgp group NODES export NOTHING ## Filters what TOR sends.
+set protocols bgp group NODES multipath ## Uses all equal paths.
+verify: show bgp summary ## One line for each node that has connected.
+verify: show route 198.51.100.100/32 ## All next hops of the active route.
+verify: show route forwarding-table destination 198.51.100.100/32 ## The next hops really in use. Look for a type of ulst, a list.
+== eos
+ip prefix-list SERVICES seq 10 permit 198.51.100.0/24 ge 32 ## Single addresses from the service pool.
+ip prefix-list NOTHING seq 10 deny 0.0.0.0/0 le 32 ## Matches every route and refuses it.
+route-map FROM-NODES permit 10 ## Anything that doesn’t match is dropped.
+   match ip address prefix-list SERVICES ## Accept the service addresses.
+router bgp 65000 ## TOR’s own AS number.
+   maximum-paths 15 ecmp 15 ## Up to 15 equal next hops. The default is 1.
+   neighbor NODES peer group ## One set of settings for all nodes. Older releases write peer-group.
+   neighbor NODES timers 10 30 ## Keepalive and hold time in seconds.
+   neighbor NODES maximum-routes 100 ## Closes a session that sends more. Leave room for growth.
+   bgp listen range 10.1.0.0/28 peer-group NODES remote-as 65001 ## Accepts sessions from this block, and only from this AS number.
+   address-family ipv4 ## IPv4 routes.
+      neighbor NODES activate ## Harmless where IPv4 is already active.
+      neighbor NODES route-map FROM-NODES in ## Filters what the nodes send.
+      neighbor NODES prefix-list NOTHING out ## Sends nothing.
+verify: show ip bgp summary ## One line for each node that has connected.
+verify: show ip bgp 198.51.100.100/32 ## One path for each node that announces the service.
+verify: show ip route 198.51.100.100/32 ## The next hops really in use.

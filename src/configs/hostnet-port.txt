@@ -1,0 +1,54 @@
+title: A switch port for a bonded server
+intro: Two cables from one server, which runs containers or virtual machines. VLAN 10 is untagged, for the host itself and for installing it over the network. VLANs 20 and 30 are tagged, for what runs inside. If the two cables end on two switches, add MLAG or EVPN multihoming on both.
+== ios
+vlan 10,20,30 ## The host’s own VLAN and the two for its guests.
+interface Port-channel11 ## The logical port. All switching settings go here.
+ switchport mode trunk ## A server with guests in several VLANs needs tags.
+ switchport trunk native vlan 10 ## Untagged frames belong here. A network install always starts untagged.
+ switchport trunk allowed vlan 10,20,30 ## List only what the server needs. Every VLAN here gets its broadcasts to the host’s CPU.
+ no port-channel standalone-disable ## Lets a member work alone while nobody answers LACP, as during a network install. The default differs between platforms. Layer 2 bundles only.
+ spanning-tree portfast trunk ## Forwards at once. Without the word trunk, PortFast doesn’t apply to this port.
+ spanning-tree bpduguard enable ## A server should never send a BPDU. If a guest does, this shuts the port for the whole server.
+interface range TenGigabitEthernet1/0/11 - 12
+ switchport mode trunk ## Members must match the port channel.
+ switchport trunk native vlan 10 ## The same as on the port channel.
+ switchport trunk allowed vlan 10,20,30 ## The same list again.
+ channel-group 11 mode active ## Needs mode 802.3ad on the server. With active-backup, leave this line out and use two ordinary trunks.
+verify: show etherchannel 11 summary ## P on both members. I means that the server isn’t speaking LACP.
+verify: show mac address-table interface Port-channel11 ## One address for the host and one for each bridged guest or container.
+verify: show spanning-tree interface Port-channel11 portfast ## Should say enabled for each VLAN.
+== junos
+set chassis aggregated-devices ethernet device-count 12 ## Creates ae0 to ae11.
+set vlans HOST vlan-id 10 ## The host’s own VLAN.
+set vlans APP vlan-id 20 ## For guests.
+set vlans DB vlan-id 30 ## For guests.
+set interfaces xe-0/0/11 ether-options 802.3ad ae11 ## First member.
+set interfaces xe-0/0/12 ether-options 802.3ad ae11 ## Second member.
+set interfaces ae11 aggregated-ether-options lacp active ## Without a lacp line, the bundle is static.
+set interfaces ae11 native-vlan-id 10 ## Which VLAN untagged frames belong to. It must be in the list below as well.
+set interfaces ae11 unit 0 family ethernet-switching interface-mode trunk ## Tagged VLANs for the guests.
+set interfaces ae11 unit 0 family ethernet-switching vlan members HOST ## The VLANs allowed on this port. List only what the server needs.
+set interfaces ae11 unit 0 family ethernet-switching vlan members APP ## The guests’ first VLAN.
+set interfaces ae11 unit 0 family ethernet-switching vlan members DB ## The guests’ second VLAN.
+set protocols rstp interface ae11 edge ## The same idea as PortFast.
+set protocols rstp bpdu-block-on-edge ##! Shuts any edge port that receives a BPDU. This is a global setting.
+note: For a network install, Junos has the option force-up, which keeps one member usable without LACP. Its place in the configuration depends on the platform, so look it up for yours.
+verify: show lacp interfaces ae11 ## Collecting distributing on both members.
+verify: show ethernet-switching table interface ae11 ## The host’s address and those of its bridged guests.
+verify: show spanning-tree interface ae11 ## The role should be designated and the state forwarding.
+== eos
+vlan 10,20,30 ## The host’s own VLAN and the two for its guests.
+interface Port-Channel11 ## The logical port.
+   switchport mode trunk ## A server with guests in several VLANs needs tags.
+   switchport trunk native vlan 10 ## Untagged frames belong here.
+   switchport trunk allowed vlan 10,20,30 ## List only what the server needs.
+   port-channel lacp fallback individual ## After a timeout without LACP, members act as single ports until the first LACPDU arrives.
+   spanning-tree portfast edge ## Forwards at once. On EOS, this also covers trunks.
+   spanning-tree bpduguard enable ## Shuts the port if a BPDU arrives.
+interface Ethernet11
+   channel-group 11 mode active ## Needs mode 802.3ad on the server.
+interface Ethernet12
+   channel-group 11 mode active ## Second member.
+verify: show port-channel 11 detailed ## Both ports active. In fallback, the members are listed as such.
+verify: show mac address-table interface Port-Channel11 ## The host’s address and those of its bridged guests.
+verify: show spanning-tree interface Port-Channel11 detail ## Look for the edge port type and BPDU guard.
